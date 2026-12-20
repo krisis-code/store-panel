@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Durum{% endblock %}
+{% block main %}
+<h1>Uygulaman nerede?</h1>
+{% for ready, name, part in ((apple, 'App Store', 'data_apple'), (google, 'Google Play', 'data_google')) %}
+<section class="shop">
+  <h2>{{ name }}</h2>
+  {% if ready %}<div data-load="{{ url_for(part) }}"><p class="quiet">Mağazaya soruluyor…</p></div>
+  {% else %}<p>Bağlı değil. Anahtarını ekleyince sürümlerin burada görünür.</p><p><a class="button" href="{{ url_for('guide') }}">Anahtarı al</a></p>{% endif %}
+</section>
+{% endfor %}
+{% endblock %}

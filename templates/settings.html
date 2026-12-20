@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Ayarlar{% endblock %}
+{% macro state(name, yes, text) %}
+{% if yes %}
+<div class="stored">
+  <p><span class="tone good">Kayıtlı</span> {{ text }}</p>
+  <form method="post" action="{{ url_for('check', name=name) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">Bağlantıyı dene</button></form>
+</div>
+{% endif %}
+{% endmacro %}
+{% macro remove(name) %}
+<details class="remove"><summary>Anahtarı sil</summary>
+  <form method="post" action="{{ url_for('remove', name=name) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><p>Panel bu mağazaya bağlanamaz olur.</p><button class="danger">Evet, sil</button></form>
+</details>
+{% endmacro %}
+{% macro where(anchor) %}<a href="{{ url_for('guide', _anchor=anchor) }}">Bunu nereden alacağım?</a>{% endmacro %}
+{% block main %}
+<h1>Ayarlar</h1>
+<p class="lead">Kaydettiğin anahtarlar sunucuda kalır ve bir daha ekranda gösterilmez.</p>
+
+<section class="shop" id="uygulama">
+  <h2>Uygulama kimliği</h2>
+  <form method="post" action="{{ url_for('save', name='uygulama') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>iPhone (bundle ID) <input name="ios" value="{{ ids.ios or '' }}" placeholder="com.ornek.uygulama" autocapitalize="none" spellcheck="false" required></label>
+    <label>Android (paket adı) <input name="android" value="{{ ids.android or '' }}" placeholder="com.ornek.uygulama" autocapitalize="none" spellcheck="false" required></label>
+    <button>Kimliği kaydet</button>
+  </form>
+</section>
+
+<section class="shop" id="apple">
+  <h2>Apple</h2>
+  {{ state('apple', apple, 'Key ID: ' ~ key_id) }}
+  <form method="post" action="{{ url_for('save', name='apple') }}" enctype="multipart/form-data" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p>{{ where('apple') }}</p>
+    <label>.p8 dosyası <input type="file" name="file"></label>
+    <details><summary>Dosya yerine metni yapıştır</summary><label>Dosyanın içindeki metin <textarea name="text" rows="4" spellcheck="false"></textarea></label></details>
+    <label>Key ID <input name="key_id" autocapitalize="characters" spellcheck="false" required></label>
+    <label>Issuer ID <input name="issuer_id" autocapitalize="none" spellcheck="false" required></label>
+    <button>{{ 'Yeni anahtarla değiştir' if apple else 'Apple anahtarını kaydet' }}</button>
+  </form>
+  {% if apple %}{{ remove('apple') }}{% endif %}
+</section>
+
+<section class="shop" id="google">
+  <h2>Google Play</h2>
+  {{ state('google', google, email) }}
+  {% if google %}<p>Bu e-postayı Play Console'da davet etmen gerekiyor. <a href="{{ url_for('guide', _anchor='google') }}">Nasıl yapacağım?</a></p>{% endif %}
+  <form method="post" action="{{ url_for('save', name='google') }}" enctype="multipart/form-data" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if not google %}<p>{{ where('google') }}</p>{% endif %}
+    <label>JSON dosyası <input type="file" name="file"></label>
+    <details><summary>Dosya yerine metni yapıştır</summary><label>Dosyanın içindeki metin <textarea name="text" rows="4" spellcheck="false"></textarea></label></details>
+    <button>{{ 'Yeni anahtarla değiştir' if google else 'Google anahtarını kaydet' }}</button>
+  </form>
+  {% if google %}{{ remove('google') }}{% endif %}
+</section>
+
+<section class="shop" id="codemagic">
+  <h2>Codemagic</h2>
+  {{ state('codemagic', codemagic, '') }}
+  <form method="post" action="{{ url_for('save', name='codemagic') }}" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p>{{ where('codemagic') }}</p>
+    <label>API token <input name="text" type="password" autocomplete="off" required></label>
+    <button>{{ 'Yeni anahtarla değiştir' if codemagic else 'Codemagic anahtarını kaydet' }}</button>
+  </form>
+  {% if codemagic %}{{ remove('codemagic') }}{% endif %}
+</section>
+{% endblock %}

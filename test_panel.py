@@ -1,0 +1,119 @@
+"""Uses the panel like a browser does; the stores are pretended."""
+import io, os, re, tempfile, unittest
+from pathlib import Path
+from unittest import mock
+from cryptography.hazmat.primitives.asymmetric import ec
+from test_store import pem
+os.environ["BASE_PATH"] = "/shop"
+import panel, store
+
+FIRST, SECOND = "first-password", "my own long password"
+
+
+class Panel(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        store.KEYS = Path(folder.name)
+        panel._failed.clear()
+        panel.forget()
+        panel.set_password("Owner", FIRST, True)
+        self.web = panel.app.test_client()
+
+    def get(self, path, web=None):
+        return (web or self.web).get("/shop" + path, base_url="https://x.test")
+
+    def post(self, path, data, page="/giris", web=None, address="1.1.1.1"):
+        web = web or self.web
+        token = re.search(r'name="csrf" value="([^"]+)"', self.get(page, web).text).group(1)
+        return web.post("/shop" + path, base_url="https://x.test", data={"csrf": token} | data, headers={"X-Forwarded-For": address})
+
+    def enter(self, password=SECOND, web=None):
+        return self.post("/giris", {"user": "owner", "password": password}, web=web)
+
+    def ready(self):
+        self.enter(FIRST)
+        self.post("/hesap", {"old": FIRST, "new": SECOND, "again": SECOND}, "/hesap")
+
+    def test_everything_needs_a_sign_in(self):
+        pages = [r for r in panel.app.url_map.iter_rules() if r.endpoint not in ("login", "static")]
+        self.assertGreater(len(pages), 10)
+        for rule in pages:
+            path = re.sub("<[^>]+>", "apple", rule.rule)
+            if "GET" in rule.methods:
+                self.assertIn(self.get(path).status_code, (302, 401), path)
+            else:
+                self.assertEqual("/shop/giris", self.post(path, {}).headers["Location"], path)
+        self.assertEqual([], [f.name for f in store.KEYS.iterdir() if f.name != "panel.json"])
+
+    def test_first_password_must_be_replaced(self):
+        self.assertEqual(302, self.enter(FIRST).status_code)
+        self.assertEqual("/shop/hesap", self.get("/ayarlar").headers["Location"])
+        for bad in ({"old": "x", "new": SECOND, "again": SECOND}, {"old": FIRST, "new": "short", "again": "short"},
+                    {"old": FIRST, "new": SECOND, "again": "other other other"}, {"old": FIRST, "new": FIRST, "again": FIRST}):
+            self.post("/hesap", bad, "/hesap")
+            self.assertTrue(panel.account()["must_change"])
+        other = panel.app.test_client()
+        self.enter(FIRST, other)
+        self.post("/hesap", {"old": FIRST, "new": SECOND, "again": SECOND}, "/hesap")
+        self.assertEqual(200, self.get("/ayarlar").status_code)
+        self.assertEqual("/shop/giris", self.get("/ayarlar", other).headers["Location"])
+        self.assertEqual(401, self.enter(FIRST, panel.app.test_client()).status_code)
+        self.assertNotIn(SECOND, (store.KEYS / "panel.json").read_text())
+
+    def test_guessing_is_stopped_per_address(self):
+        for _ in range(panel.TRIES):
+            self.assertEqual(401, self.enter("wrong").status_code)
+        self.assertEqual(429, self.enter(FIRST).status_code)
+        self.assertEqual(302, self.post("/giris", {"user": "Owner", "password": FIRST}, address="2.2.2.2").status_code)
+
+    def test_forged_forms_are_refused(self):
+        self.ready()
+        self.web.post("/shop/ayarlar/codemagic", base_url="https://x.test", data={"text": "token-token"})
+        self.web.post("/shop/ayarlar/codemagic", base_url="https://x.test", data={"text": "token-token", "csrf": "ğ"})
+        self.assertFalse((store.KEYS / "codemagic.token").exists())
+
+    def test_keys_are_stored_and_never_shown(self):
+        self.ready()
+        secret = pem(ec.generate_private_key(ec.SECP256R1()))
+        ids = {"key_id": "KEY1234567", "issuer_id": "0" * 8 + "-0000-0000-0000-" + "0" * 12}
+        self.post("/ayarlar/uygulama", {"ios": "com.example.app", "android": "com.example.app"}, "/ayarlar")
+        self.post("/ayarlar/apple", ids | {"text": "nonsense"}, "/ayarlar")
+        self.assertFalse((store.KEYS / "apple.p8").exists())
+        with mock.patch("store.apple", return_value={"data": [{"id": "1", "attributes": {"bundleId": "com.example.app"}}]}):
+            self.post("/ayarlar/apple", ids | {"file": (io.BytesIO(secret.encode()), "key.p8")}, "/ayarlar")
+        self.assertEqual(0o600, (store.KEYS / "apple.p8").stat().st_mode & 0o777)
+        page = self.get("/ayarlar").text
+        self.assertIn("Bağlantı çalışıyor", page)
+        self.assertIn("KEY1234567", page)
+        self.assertNotIn(secret.split("\n")[1], page + self.get("/anahtarlar").text)
+        self.post("/ayarlar/apple/sil", {}, "/ayarlar")
+        self.assertFalse((store.KEYS / "apple.p8").exists())
+
+    def test_store_texts_are_escaped_and_states_shown(self):
+        self.ready()
+        bad = [{"id": "1", "rating": 4, "title": "<script>x</script>", "body": "ok", "createdDate": "2026-12-01"}]
+        with mock.patch("store.reviews", return_value=bad):
+            self.assertNotIn("<script>", self.get("/veri/yorumlar/ios").text)
+        for state, (stage, text, _) in panel.STATES.items():
+            panel.forget()
+            with mock.patch("store.ios_status", return_value={"versions": [{"version": "1.0", "state": state}], "builds": []}):
+                page = self.get("/veri/apple").text
+            self.assertIn(text, page)
+            self.assertIn(f'class="here" aria-current="step">{panel.STAGES[stage]}<', page)
+        self.assertIn("Anahtar girilmemiş", self.get("/veri/google").text)
+
+    def test_addresses_and_headers(self):
+        self.assertEqual(308, self.web.get("/shop").status_code)
+        self.assertEqual(404, self.web.get("/shopping/giris").status_code)
+        answer = self.get("/giris")
+        self.assertIn("frame-ancestors 'none'", answer.headers["Content-Security-Policy"])
+        cookie = answer.headers["Set-Cookie"]
+        for part in ("Secure", "HttpOnly", "SameSite=Lax", "Path=/shop"):
+            self.assertIn(part, cookie)
+        for page in Path(panel.app.root_path, "templates").iterdir():
+            self.assertNotRegex(page.read_text(), r"\son\w+=|\sstyle=|\|\s*safe")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,13 @@
+services:
+  panel:
+    build: .
+    restart: unless-stopped
+    ports: ["127.0.0.1:8000:8000"]   # put an HTTPS proxy in front of it
+    environment:
+      BASE_PATH: ""                  # for example /store, when it shares a domain
+      PROXIES: "1"                   # number of proxies that set X-Forwarded-For; 0 for none
+    volumes: ["./keys:/keys"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

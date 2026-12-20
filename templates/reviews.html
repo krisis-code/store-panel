@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Yorumlar{% endblock %}
+{% block main %}
+<h1>Kullanıcılar ne diyor?</h1>
+{% for ready, name, shop in ((apple, 'App Store', 'ios'), (google, 'Google Play', 'android')) %}
+<section class="shop">
+  <h2>{{ name }}</h2>
+  {% if shop == 'android' %}<p class="quiet">Google yalnızca son bir haftanın yorumlarını veriyor.</p>{% endif %}
+  {% if ready %}<div data-load="{{ url_for('data_reviews', shop=shop) }}"><p class="quiet">Yorumlar alınıyor…</p></div>
+  {% else %}<p>Bağlı değil. <a href="{{ url_for('guide') }}">Anahtarı al</a></p>{% endif %}
+</section>
+{% endfor %}
+{% endblock %}

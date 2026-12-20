@@ -1,0 +1,10 @@
+{% for t in tracks %}
+<div class="track">
+  <h3>{{ t.name }}</h3>
+  {% for r in t.releases %}
+  <p class="now"><span class="version">{{ r.name or (r.versionCodes or ['?'])|join(', ') }}</span>
+  <span class="tone {{ 'good' if r.status == 'completed' else 'bad' if r.status == 'halted' else 'wait' }}">{{ r.text }}</span></p>
+  {% if r.status == 'inProgress' %}<label class="share">Kullanıcıların %{{ r.percent }} kadarı alıyor <progress max="100" value="{{ r.percent }}"></progress></label>{% endif %}
+  {% endfor %}
+</div>
+{% else %}<p>Henüz bir sürüm yok.</p>{% endfor %}

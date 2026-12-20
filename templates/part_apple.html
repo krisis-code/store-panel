@@ -1,0 +1,16 @@
+{% if current %}
+<p class="now"><span class="version">{{ current.version }}</span> <span class="tone {{ current.tone }}">{{ current.text }}</span></p>
+{% if current.stage is not none %}
+<ol class="road {{ current.tone }}" aria-label="Sürümün yolu">
+  {% for stage in stages %}<li class="{{ 'past' if loop.index0 < current.stage else 'here' if loop.index0 == current.stage }}" {% if loop.index0 == current.stage %}aria-current="step"{% endif %}>{{ stage }}</li>{% endfor %}
+</ol>
+{% endif %}
+{% else %}<p>Henüz bir sürüm yok.</p>{% endif %}
+{% if older or builds %}
+<details><summary>Önceki sürümler ve yüklenen dosyalar</summary>
+  <ul class="list">
+  {% for v in older %}<li><strong>{{ v.version }}</strong> {{ v.text }}</li>{% endfor %}
+  {% for b in builds %}<li><strong>Dosya {{ b.number }}</strong> {{ {'VALID': 'kullanıma hazır', 'PROCESSING': 'Apple işliyor', 'FAILED': 'başarısız', 'INVALID': 'geçersiz'}.get(b.state, b.state) }}, {{ (b.uploaded or '')[:10] }}</li>{% endfor %}
+  </ul>
+</details>
+{% endif %}

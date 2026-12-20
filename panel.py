@@ -1,0 +1,406 @@
+#!/usr/bin/env python3
+"""Web panel for store.py: see where both stores stand and enter the keys. It cannot publish anything.
+
+panel.py                run the panel on port 8000
+panel.py user NAME      create the account, or give it a new first password
+"""
+import json, os, secrets, sys, time
+from functools import wraps
+from threading import Lock
+
+from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
+from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.security import check_password_hash, generate_password_hash
+
+import store
+
+BASE = os.environ.get("BASE_PATH", "").rstrip("/")
+HTTPS = os.environ.get("INSECURE_HTTP") != "1"
+PROXIES = int(os.environ.get("PROXIES", "1"))
+WINDOW, TRIES = 900, 6
+KEY_FILES = {"uygulama": ["app.json"], "apple": ["apple.p8", "apple.json"], "google": ["google.json"], "codemagic": ["codemagic.token"]}
+STAGES = ["Hazırlık", "İnceleme", "Onay", "Yayında"]
+STATES = {  # state: (stage, text, tone)
+    "PREPARE_FOR_SUBMISSION": (0, "Hazırlanıyor, henüz gönderilmedi", "wait"),
+    "READY_FOR_REVIEW": (0, "Gönderilmeye hazır", "wait"),
+    "DEVELOPER_REJECTED": (0, "İncelemeden geri çekildi", "wait"),
+    "INVALID_BINARY": (0, "Yüklenen dosya geçersiz", "bad"),
+    "WAITING_FOR_REVIEW": (1, "İnceleme sırasında bekliyor", "wait"),
+    "IN_REVIEW": (1, "Apple şu an inceliyor", "wait"),
+    "REJECTED": (1, "Apple reddetti", "bad"),
+    "METADATA_REJECTED": (1, "Mağaza bilgileri reddedildi", "bad"),
+    "ACCEPTED": (2, "Onaylandı", "good"),
+    "PENDING_DEVELOPER_RELEASE": (2, "Onaylandı, yayınlamanı bekliyor", "good"),
+    "PENDING_APPLE_RELEASE": (2, "Onaylandı, Apple yayınlayacak", "good"),
+    "PROCESSING_FOR_DISTRIBUTION": (2, "Onaylandı, mağazaya hazırlanıyor", "good"),
+    "PROCESSING_FOR_APP_STORE": (2, "Onaylandı, mağazaya hazırlanıyor", "good"),
+    "READY_FOR_DISTRIBUTION": (3, "Yayında", "good"),
+    "READY_FOR_SALE": (3, "Yayında", "good"),
+}
+TRACKS = {"production": "Herkese açık", "beta": "Açık test", "alpha": "Kapalı test", "internal": "İç test", "qa": "İç test"}
+RELEASES = {"completed": "Yayında", "inProgress": "Kademeli dağıtılıyor", "halted": "Durduruldu", "draft": "Taslak"}
+
+app = Flask(__name__)
+_lock, _failed, _recent = Lock(), {}, {}
+
+
+# ---------- account ----------
+
+def account():
+    try:
+        return json.loads((store.KEYS / "panel.json").read_text())
+    except FileNotFoundError:
+        return None
+
+
+def set_password(user, password, must_change):
+    old = account() or {}
+    store.save_key("panel.json", json.dumps({
+        "user": user, "password": generate_password_hash(password), "must_change": must_change,
+        "epoch": old.get("epoch", 0) + 1, "secret": old.get("secret") or secrets.token_hex(32)}))
+
+
+def blocked(address):
+    with _lock:
+        now = time.time()
+        for known in [a for a, times in _failed.items() if now - times[-1] > WINDOW]:
+            del _failed[known]
+        return len([t for t in _failed.get(address, []) if now - t < WINDOW]) >= TRIES
+
+
+@app.before_request
+def guard():
+    me = account()
+    if not me:
+        abort(503)
+    if request.endpoint == "static":
+        return None
+    g.me = me if session.get("epoch") == me["epoch"] else None
+    if request.method == "POST":
+        sent = request.form.get("csrf", "")
+        if not session.get("csrf") or not secrets.compare_digest(sent.encode(), session["csrf"].encode()):
+            flash("Sayfa eskimişti, yeniden dene.", "bad")
+            return redirect(url_for("home" if g.me else "login"))
+    if request.endpoint == "login":
+        return None
+    if not g.me:
+        return ("", 401) if request.path.startswith("/veri/") else redirect(url_for("login"))
+    if me["must_change"] and request.endpoint not in ("password", "logout"):
+        return redirect(url_for("password"))
+    return None
+
+
+@app.context_processor
+def page_values():
+    if not app.secret_key:
+        return {}
+    if "csrf" not in session:
+        session["csrf"] = secrets.token_urlsafe(32)
+    return {"csrf": session["csrf"], "me": g.get("me"), "stages": STAGES}
+
+
+@app.after_request
+def headers(response):
+    response.headers["Content-Security-Policy"] = ("default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self'; "
+                                                   "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    response.headers["Referrer-Policy"] = "same-origin"
+    if request.endpoint != "static":
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.route("/giris", methods=["GET", "POST"])
+def login():
+    if g.me:
+        return redirect(url_for("home"))
+    if request.method == "POST":
+        if blocked(request.remote_addr):
+            return render_template("login.html", error="Çok fazla yanlış deneme oldu. 15 dakika sonra yeniden dene."), 429
+        me = account()
+        right = check_password_hash(me["password"], request.form.get("password", "")[:200])
+        if right and secrets.compare_digest(request.form.get("user", "").strip().lower().encode(), me["user"].lower().encode()):
+            with _lock:
+                _failed.pop(request.remote_addr, None)
+            session.clear()
+            session.permanent = True
+            session["epoch"] = me["epoch"]
+            app.logger.warning("signed in from %s", request.remote_addr)
+            return redirect(url_for("home"))
+        with _lock:
+            _failed.setdefault(request.remote_addr, []).append(time.time())
+        app.logger.warning("wrong sign-in from %s", request.remote_addr)
+        return render_template("login.html", error="Kullanıcı adı ya da şifre yanlış."), 401
+    return render_template("login.html")
+
+
+@app.post("/cikis")
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+
+@app.route("/hesap", methods=["GET", "POST"])
+def password():
+    if request.method == "POST":
+        old, new = request.form.get("old", "")[:200], request.form.get("new", "")
+        if blocked(request.remote_addr):
+            flash("Çok fazla yanlış deneme oldu. 15 dakika sonra yeniden dene.", "bad")
+        elif not check_password_hash(g.me["password"], old):
+            with _lock:
+                _failed.setdefault(request.remote_addr, []).append(time.time())
+            flash("Şu anki şifren yanlış.", "bad")
+        elif not 12 <= len(new) <= 200:
+            flash("Yeni şifre en az 12 karakter olmalı.", "bad")
+        elif new == old:
+            flash("Yeni şifre eskisinden farklı olmalı.", "bad")
+        elif new != request.form.get("again"):
+            flash("Yeni şifreler birbirini tutmuyor.", "bad")
+        else:
+            first = g.me["must_change"]
+            set_password(g.me["user"], new, False)
+            session["epoch"] = account()["epoch"]
+            flash("Şifren değişti. Diğer cihazlardaki oturumlar kapandı.", "good")
+            return redirect(url_for("settings" if first else "password"))
+        return redirect(url_for("password"))
+    return render_template("password.html")
+
+
+# ---------- stores ----------
+
+def has(name):
+    return all((store.KEYS / file).exists() for file in KEY_FILES[name])
+
+
+def explain(error):
+    """What to do about it, in the language of the panel."""
+    text = str(error)
+    if "app.json" in text:
+        return "Uygulama kimliği girilmemiş. Ayarlar'dan ekle."
+    if "Key missing" in text:
+        return "Anahtar girilmemiş. Ayarlar'dan ekle."
+    if "was not found in App Store Connect" in text:
+        return "Anahtar çalışıyor ama bu kimlikte bir uygulama bulunamadı. Uygulama kimliğini kontrol et."
+    if "HTTP 401" in text or "invalid_grant" in text:
+        return "Anahtar kabul edilmedi. İptal edilmiş ya da yanlış girilmiş olabilir."
+    if "HTTP 403" in text:
+        return "Anahtar doğru ama yetkisi yetmiyor. Anahtarlar sayfasındaki yetki adımına bak. Yeni verilen yetkinin işlemesi zaman alabilir."
+    if "HTTP 404" in text:
+        return "Uygulama bulunamadı. Uygulama kimliğini kontrol et."
+    return "Mağazaya şu an ulaşılamadı. Birazdan yeniden dene."
+
+
+def recent(name, read):
+    """The stores are asked at most once a minute, however often the page is opened."""
+    with _lock:
+        value, until = _recent.get(name, (None, 0))
+    if time.time() < until:
+        return value
+    value = read()
+    with _lock:
+        _recent[name] = (value, time.time() + 60)
+    return value
+
+
+def signed_in_part(view):
+    @wraps(view)
+    def shown(*args, **kwargs):
+        try:
+            return view(*args, **kwargs)
+        except store.StoreError as error:
+            app.logger.warning("store: %s", error)
+            return render_template("part_error.html", text=explain(error), detail=str(error))
+    return shown
+
+
+@app.get("/")
+def home():
+    return render_template("home.html", apple=has("apple") and has("uygulama"), google=has("google") and has("uygulama"))
+
+
+@app.get("/yorumlar")
+def reviews():
+    return render_template("reviews.html", apple=has("apple") and has("uygulama"), google=has("google") and has("uygulama"))
+
+
+@app.get("/veri/apple")
+@signed_in_part
+def data_apple():
+    data = recent("apple", store.ios_status)
+    rows = [v | dict(zip(("stage", "text", "tone"), STATES.get(v["state"], (None, v["state"], "wait")))) for v in data["versions"]]
+    return render_template("part_apple.html", current=rows[0] if rows else None, older=rows[1:], builds=data["builds"])
+
+
+@app.get("/veri/google")
+@signed_in_part
+def data_google():
+    tracks = [{"name": TRACKS.get(t["track"], t["track"]), "releases": [
+        r | {"text": RELEASES.get(r["status"], r["status"]), "percent": round((r.get("userFraction") or 1) * 100)} for r in t["releases"]]}
+        for t in recent("google", store.android_status) if t["releases"]]
+    return render_template("part_google.html", tracks=tracks)
+
+
+@app.get("/veri/yorumlar/<shop>")
+@signed_in_part
+def data_reviews(shop):
+    if shop not in ("ios", "android"):
+        abort(404)
+    rows = []
+    for item in recent("reviews-" + shop, lambda: store.reviews(shop)):
+        if shop == "ios":
+            rows.append({"stars": item["rating"], "title": item["title"], "text": item["body"], "when": (item["createdDate"] or "")[:10], "answer": None})
+            continue
+        comments = item.get("comments") or []
+        said = next((c["userComment"] for c in comments if "userComment" in c), None)
+        if said:
+            seconds = int((said.get("lastModified") or {}).get("seconds") or 0)
+            rows.append({"stars": said.get("starRating", 0), "title": None, "text": (said.get("text") or "").strip(),
+                         "when": time.strftime("%Y-%m-%d", time.gmtime(seconds)) if seconds else "",
+                         "answer": next((c["developerComment"].get("text") for c in comments if "developerComment" in c), None)})
+    return render_template("part_reviews.html", rows=rows)
+
+
+# ---------- keys ----------
+
+def known():
+    """What may be shown about the stored keys. The secrets themselves never leave the server."""
+    read = lambda name: json.loads(store.key(name))
+    shown = {name: has(name) for name in KEY_FILES}
+    return shown | {"ids": read("app.json") if shown["uygulama"] else {}, "key_id": read("apple.json")["key_id"] if shown["apple"] else None,
+                    "email": read("google.json")["client_email"] if shown["google"] else None}
+
+
+def test(name):
+    if name == "apple":
+        store.app_id()
+    elif name == "google":
+        store.android_status()
+    elif name == "codemagic":
+        store.codemagic("GET", "/apps")
+
+
+def given(field):
+    """A key arrives as a file or as pasted text."""
+    file = request.files.get("file")
+    text = file.read(100_000).decode("utf-8", "replace") if file and file.filename else request.form.get(field, "")
+    return text.strip() + "\n"
+
+
+@app.get("/ayarlar")
+def settings():
+    return render_template("settings.html", **known())
+
+
+@app.get("/anahtarlar")
+def guide():
+    return render_template("guide.html", **known())
+
+
+@app.post("/ayarlar/<name>")
+def save(name):
+    if name not in KEY_FILES:
+        abort(404)
+    form = request.form
+    back = redirect(url_for("settings", _anchor=name))
+    try:
+        if name == "uygulama":
+            store.save_app(form.get("ios", "").strip(), form.get("android", "").strip())
+        elif name == "apple":
+            store.save_apple(given("text"), form.get("key_id", ""), form.get("issuer_id", ""))
+        elif name == "google":
+            store.save_google(given("text"))
+        else:
+            store.save_codemagic(form.get("text", ""))
+    except store.StoreError:
+        flash({"uygulama": "Uygulama kimliği com.ornek.uygulama gibi yazılmalı.",
+               "apple": "Kaydedilmedi. .p8 dosyasını, Key ID ve Issuer ID'yi kontrol et.",
+               "google": "Kaydedilmedi. Bu, hizmet hesabının JSON anahtar dosyası değil.",
+               "codemagic": "Kaydedilmedi. Codemagic anahtarını eksiksiz yapıştır."}[name], "bad")
+        return back
+    forget()
+    app.logger.warning("key saved: %s", name)
+    if name == "uygulama":
+        flash("Uygulama kimliği kaydedildi.", "good")
+        return back
+    return check(name, "Kaydedildi. ")
+
+
+@app.post("/ayarlar/<name>/dene")
+def check(name, before=""):
+    if name not in ("apple", "google", "codemagic"):
+        abort(404)
+    try:
+        test(name)
+        flash(before + "Bağlantı çalışıyor.", "good")
+    except store.StoreError as error:
+        flash(before + explain(error), "bad")
+    return redirect(url_for("settings", _anchor=name))
+
+
+@app.post("/ayarlar/<name>/sil")
+def remove(name):
+    if name not in ("apple", "google", "codemagic"):
+        abort(404)
+    for file in KEY_FILES[name]:
+        (store.KEYS / file).unlink(missing_ok=True)
+    forget()
+    app.logger.warning("key removed: %s", name)
+    flash("Anahtar bu sunucudan silindi. Mağazanın kendi sayfasından da iptal et.", "good")
+    return redirect(url_for("settings", _anchor=name))
+
+
+def forget():
+    store._cache.clear()
+    with _lock:
+        _recent.clear()
+
+
+@app.errorhandler(503)
+def no_account(_):
+    return "Hesap yok. Sunucuda çalıştır: python panel.py user ADIN", 503
+
+
+@app.errorhandler(404)
+def missing(_):
+    return render_template("message.html", title="Böyle bir sayfa yok"), 404
+
+
+@app.errorhandler(413)
+def too_large(_):
+    return "Dosya bir anahtar için fazla büyük.", 413
+
+
+def under_base(inner):
+    """Serves the panel below BASE_PATH, for a proxy that passes the whole path on."""
+    def outer(environ, start):
+        # Read on every request, before the session is opened, so that a new account works without a restart.
+        app.secret_key = (account() or {}).get("secret")
+        path = environ.get("PATH_INFO", "")
+        if BASE and path == BASE:
+            start("308 Permanent Redirect", [("Location", BASE + "/")])
+            return [b""]
+        if not path.startswith(BASE + "/"):
+            start("404 Not Found", [("Content-Type", "text/plain")])
+            return [b"Not found"]
+        return inner(environ | {"SCRIPT_NAME": BASE, "PATH_INFO": path[len(BASE):]}, start)
+    return outer
+
+
+app.config.update(SESSION_COOKIE_NAME="store_panel", SESSION_COOKIE_SECURE=HTTPS, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
+                  SESSION_COOKIE_PATH=BASE or "/", PERMANENT_SESSION_LIFETIME=30 * 86400, MAX_CONTENT_LENGTH=200_000, SEND_FILE_MAX_AGE_DEFAULT=3600)
+app.wsgi_app = under_base(app.wsgi_app)
+if PROXIES:
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=PROXIES, x_proto=PROXIES, x_host=0, x_prefix=0)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["user"] and len(sys.argv) == 3:
+        first = "-".join(secrets.token_hex(2) for _ in range(4))
+        set_password(sys.argv[2], first, True)
+        print(f"User: {sys.argv[2]}\nFirst password: {first}\nThe panel asks for a new one at the first sign-in.")
+    elif len(sys.argv) > 1:
+        sys.exit(__doc__)
+    else:
+        from waitress import serve
+        serve(app, listen="0.0.0.0:8000", threads=6, ident=None)

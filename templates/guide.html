@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Anahtarları al{% endblock %}
+{% macro out(url, text) %}<a class="button" href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ text }}</a>{% endmacro %}
+{% macro done(yes) %}{% if yes %}<span class="tone good">Eklendi</span>{% endif %}{% endmacro %}
+{% block main %}
+<h1>Anahtarları al</h1>
+<p class="lead">Her düğme doğru sayfayı yeni sekmede açar. Anahtarı bir kere eklersin, bir daha giriş yapman gerekmez.</p>
+
+<section class="shop" id="apple">
+  <h2>Apple {{ done(apple) }}</h2>
+  <ol class="steps">
+    <li><p>Anahtar sayfasını aç. <strong>Team Keys</strong> sekmesinde ol. İlk kez açıyorsan hesap sahibinin <strong>Request Access</strong> demesi gerekir.</p>{{ out('https://appstoreconnect.apple.com/access/integrations/api', 'Apple anahtar sayfasını aç') }}</li>
+    <li><p><strong>+</strong> düğmesine bas. Bir ad ver, yetkiyi <strong>App Manager</strong> seç ve <strong>Generate</strong> de.</p></li>
+    <li><p><strong>Download</strong> ile .p8 dosyasını indir. Apple bu dosyayı yalnızca bir kez verir.</p></li>
+    <li><p>Aynı sayfadaki <strong>Issuer ID</strong> ve <strong>Key ID</strong> değerlerini kopyala, sonra üçünü buraya ekle.</p><a class="button main" href="{{ url_for('settings', _anchor='apple') }}">Apple anahtarını ekle</a></li>
+  </ol>
+</section>
+
+<section class="shop" id="google">
+  <h2>Google Play {{ done(google) }}</h2>
+  <ol class="steps">
+    <li><p>Google Play bağlantısını aç: proje seç (yoksa oluştur) ve <strong>Enable</strong> düğmesine bas.</p>{{ out('https://console.cloud.google.com/apis/library/androidpublisher.googleapis.com', 'Google Play bağlantısını aç') }}</li>
+    <li><p>Aynı projede bir hizmet hesabı oluştur. Bir ad yazman yeter. Rol ekleme, <strong>Done</strong> de.</p>{{ out('https://console.cloud.google.com/iam-admin/serviceaccounts/create', 'Hizmet hesabı oluştur') }}</li>
+    <li><p>Listede hesaba dokun. <strong>Keys</strong>, <strong>Add key</strong>, <strong>Create new key</strong>, <strong>JSON</strong> yolunu izle. Dosya iner.</p>{{ out('https://console.cloud.google.com/iam-admin/serviceaccounts', 'Hizmet hesaplarını aç') }}</li>
+    <li><p>İnen JSON dosyasını buraya ekle.</p><a class="button main" href="{{ url_for('settings', _anchor='google') }}">Google anahtarını ekle</a></li>
+    <li><p>Play Console'da <strong>Invite new users</strong> de ve hizmet hesabının e-postasını davet et{% if not email %} (dosyayı ekleyince adres burada çıkar){% endif %}.</p>
+      {% if email %}<p class="copy"><code>{{ email }}</code><button type="button" class="small" data-copy="{{ email }}">Kopyala</button></p>{% endif %}
+      <p>Uygulamanı seç ve şu yetkileri ver: uygulama bilgilerini görme, sürümleri yönetme (üretim ve test), mağaza sayfasını yönetme, yorumları yanıtlama.</p>{{ out('https://play.google.com/console/developers/users-and-permissions', 'Kullanıcılar ve izinleri aç') }}</li>
+  </ol>
+</section>
+
+<section class="shop" id="codemagic">
+  <h2>Codemagic {{ done(codemagic) }}</h2>
+  <p>iPhone sürümünü derletmek için. Başka bir yerde derliyorsan atla.</p>
+  <ol class="steps">
+    <li><p>Codemagic'e gir. <strong>Account settings</strong> içinde <strong>API token</strong> bölümünü bul ve <strong>Show</strong> de.</p>{{ out('https://codemagic.io/settings', 'Codemagic ayarlarını aç') }}</li>
+    <li><p>Çıkan metni kopyala ve buraya ekle.</p><a class="button main" href="{{ url_for('settings', _anchor='codemagic') }}">Codemagic anahtarını ekle</a></li>
+  </ol>
+</section>
+{% endblock %}

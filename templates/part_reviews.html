@@ -1,0 +1,9 @@
+{% for r in rows %}
+<article class="review">
+  <p class="stars" role="img" aria-label="5 üzerinden {{ r.stars }} yıldız">{{ '★' * r.stars }}<span>{{ '★' * (5 - r.stars) }}</span></p>
+  {% if r.title %}<h3>{{ r.title }}</h3>{% endif %}
+  <p>{{ r.text }}</p>
+  <p class="quiet">{{ r.when }}</p>
+  {% if r.answer %}<blockquote>Cevabın: {{ r.answer }}</blockquote>{% endif %}
+</article>
+{% else %}<p>Gösterilecek yorum yok.</p>{% endfor %}
