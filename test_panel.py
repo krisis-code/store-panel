@@ -1,7 +1,8 @@
 """Uses the panel like a browser does; the stores are pretended."""
-import io, os, re, tempfile, unittest
+import io, os, re, tempfile, threading, unittest
 from pathlib import Path
 from unittest import mock
+import requests, waitress
 from cryptography.hazmat.primitives.asymmetric import ec
 from test_store import pem
 os.environ["BASE_PATH"] = "/shop"
@@ -66,6 +67,19 @@ class Panel(unittest.TestCase):
             self.assertEqual(401, self.enter("wrong").status_code)
         self.assertEqual(429, self.enter(FIRST).status_code)
         self.assertEqual(302, self.post("/giris", {"user": "Owner", "password": FIRST}, address="2.2.2.2").status_code)
+
+    def test_the_real_server_passes_the_visitor_address_on(self):
+        server = waitress.create_server(panel.app, listen="127.0.0.1:0", **panel.SERVER)
+        threading.Thread(target=server.run, daemon=True).start()
+        self.addCleanup(server.close)
+        seen = []
+        with mock.patch("panel.blocked", side_effect=lambda address: seen.append(address) or True):
+            url, web = f"http://127.0.0.1:{server.effective_port}/shop/giris", requests.Session()
+            page = web.get(url, timeout=10)
+            token = re.search(r'name="csrf" value="([^"]+)"', page.text).group(1)
+            cookie = {"Cookie": page.headers["Set-Cookie"].split(";")[0], "X-Forwarded-For": "9.9.9.9, 3.3.3.3"}
+            self.assertEqual(429, web.post(url, data={"csrf": token}, headers=cookie, timeout=10).status_code)
+        self.assertEqual(["3.3.3.3"], seen)
 
     def test_forged_forms_are_refused(self):
         self.ready()

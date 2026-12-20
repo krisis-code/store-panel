@@ -394,6 +394,10 @@ if PROXIES:
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=PROXIES, x_proto=PROXIES, x_host=0, x_prefix=0)
 
 
+# Waitress drops X-Forwarded-For by default; without it every visitor would share one sign-in block.
+SERVER = {"threads": 6, "ident": None, "clear_untrusted_proxy_headers": not PROXIES}
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["user"] and len(sys.argv) == 3:
         first = "-".join(secrets.token_hex(2) for _ in range(4))
@@ -403,4 +407,4 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     else:
         from waitress import serve
-        serve(app, listen="0.0.0.0:8000", threads=6, ident=None)
+        serve(app, listen="0.0.0.0:8000", **SERVER)
