@@ -104,6 +104,21 @@ class Panel(unittest.TestCase):
         self.post("/ayarlar/apple/sil", {}, "/ayarlar")
         self.assertFalse((store.KEYS / "apple.p8").exists())
 
+    def test_github_token_is_stored_and_never_shown(self):
+        self.ready()
+        token = "github_pat_" + "b" * 40
+        self.post("/ayarlar/github", {"text": "ghx_nope"}, "/ayarlar")
+        self.assertFalse((store.KEYS / "github.token").exists())
+        with mock.patch("store.github", return_value={"login": "someone"}) as asked:
+            self.post("/ayarlar/github", {"text": token}, "/ayarlar")
+        asked.assert_called_with("GET", "/user")
+        self.assertEqual(0o600, (store.KEYS / "github.token").stat().st_mode & 0o777)
+        page = self.get("/ayarlar").text
+        self.assertIn("Bağlantı çalışıyor", page)
+        self.assertNotIn(token, page + self.get("/anahtarlar").text)
+        self.post("/ayarlar/github/sil", {}, "/ayarlar")
+        self.assertFalse((store.KEYS / "github.token").exists())
+
     def test_store_texts_are_escaped_and_states_shown(self):
         self.ready()
         bad = [{"id": "1", "rating": 4, "title": "<script>x</script>", "body": "ok", "createdDate": "2026-12-01"}]

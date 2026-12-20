@@ -68,4 +68,16 @@
   </form>
   {% if codemagic %}{{ remove('codemagic') }}{% endif %}
 </section>
+
+<section class="shop" id="github">
+  <h2>GitHub</h2>
+  {{ state('github', github, '') }}
+  <form method="post" action="{{ url_for('save', name='github') }}" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p>{{ where('github') }}</p>
+    <label>Personal access token <input name="text" type="password" autocomplete="off" required></label>
+    <button>{{ 'Yeni anahtarla değiştir' if github else 'GitHub anahtarını kaydet' }}</button>
+  </form>
+  {% if github %}{{ remove('github') }}{% endif %}
+</section>
 {% endblock %}

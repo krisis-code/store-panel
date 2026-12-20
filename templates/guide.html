@@ -37,4 +37,14 @@
     <li><p>Çıkan metni kopyala ve buraya ekle.</p><a class="button main" href="{{ url_for('settings', _anchor='codemagic') }}">Codemagic anahtarını ekle</a></li>
   </ol>
 </section>
+
+<section class="shop" id="github">
+  <h2>GitHub {{ done(github) }}</h2>
+  <p>Sunucunun kodu GitHub'dan çekip gönderebilmesi için. Yalnızca seçtiğin repolara erişir.</p>
+  <ol class="steps">
+    <li><p><strong>Generate new token</strong> de. Bir ad ve bitiş tarihi ver. <strong>Repository access</strong> içinde <strong>Only select repositories</strong> seç ve gereken repoları işaretle.</p>{{ out('https://github.com/settings/personal-access-tokens/new', 'GitHub anahtar sayfasını aç') }}</li>
+    <li><p><strong>Permissions</strong> altında <strong>Contents</strong> için <strong>Read and write</strong> seç. Başka yetki verme. <strong>Generate token</strong> de.</p></li>
+    <li><p><code>github_pat_</code> ile başlayan metni kopyala ve buraya ekle. GitHub bunu yalnızca bir kez gösterir.</p><a class="button main" href="{{ url_for('settings', _anchor='github') }}">GitHub anahtarını ekle</a></li>
+  </ol>
+</section>
 {% endblock %}

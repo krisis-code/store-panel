@@ -170,6 +170,20 @@ class Stores(unittest.TestCase):
         self.assertNotIn("PRIVATE", str(shown.mock_calls))
         self.assertIn("not saved", str(shown.mock_calls))
 
+    def test_github_token_and_git_credential(self):
+        with self.assertRaises(store.StoreError):
+            store.save_github("not-a-token")
+        token = "ghp_" + "a" * 36
+        store.save_github(token + "\n")
+        self.assertEqual(token, (store.KEYS / "github.token").read_text())
+        asked = ["protocol=https", "host=github.com"]
+        self.assertEqual(f"username=x-access-token\npassword={token}\n", store.git_credential("get", asked))
+        self.assertEqual("", store.git_credential("store", asked))
+        self.assertEqual("", store.git_credential("get", ["protocol=https", "host=evil.test"]))
+        self.assertEqual("", store.git_credential("get", ["protocol=http", "host=github.com"]))
+        (store.KEYS / "github.token").unlink()
+        self.assertEqual("", store.git_credential("get", asked))
+
     def test_mcp_over_stdio(self):
         asked = [dict(id=1, method="initialize", params={"protocolVersion": "2025-11-25"}), dict(method="notifications/initialized"),
                  dict(id=2, method="tools/list"), dict(id=3, method="tools/call", params={"name": "ios_submit", "arguments": {"version_number": "1"}}),

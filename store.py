@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Store Panel: App Store Connect, Google Play and Codemagic through their official APIs.
+"""Store Panel: App Store Connect, Google Play, Codemagic and GitHub through their official APIs.
 
 As an MCP server (stdio):  store.py
 From a shell:              store.py call TOOL '{"json": "arguments"}'
 Keys:                      store.py keys     (asks for them once, keeps them in KEYS, root only)
+Git sign-in to GitHub:     git config --global credential.https://github.com.helper "!STORE_KEYS=... python3 /path/store.py git-credential"
 """
 import getpass, json, os, re, sys, time, urllib.parse
 from pathlib import Path
@@ -13,6 +14,7 @@ KEYS = Path(os.environ.get("STORE_KEYS", Path.home() / ".store-panel"))
 APPLE = "https://api.appstoreconnect.apple.com"
 PLAY = "https://androidpublisher.googleapis.com"
 CODEMAGIC = "https://api.codemagic.io"
+GITHUB = "https://api.github.com"
 EDITABLE = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "INVALID_BINARY"}
 TOOLS, _cache = {}, {}
 
@@ -70,6 +72,12 @@ def save_codemagic(text):
     if not re.fullmatch(r"[\x21-\x7e]{10,300}", text.strip()):
         raise StoreError("This is not a Codemagic API token")
     save_key("codemagic.token", text.strip())
+
+
+def save_github(text):
+    if not re.fullmatch(r"(ghp_|github_pat_)[A-Za-z0-9_]{20,250}", text.strip()):
+        raise StoreError("This is not a GitHub personal access token (ghp_... or github_pat_...)")
+    save_key("github.token", text.strip())
 
 
 def save_app(ios, android):
@@ -152,6 +160,23 @@ def play(method, path, body=None, upload=None, kind=None, **params):
 
 def codemagic(method, path, body=None):
     return send(method, CODEMAGIC + path, headers={"x-auth-token": key("codemagic.token")}, **({"json": body} if body else {}))
+
+
+def github(method, path, **params):
+    headers = {"Authorization": "Bearer " + key("github.token"), "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+    return send(method, GITHUB + path, headers=headers, params=params or None)
+
+
+def git_credential(action, lines):
+    """Git's credential helper protocol: answers only 'get' for https://github.com, and never prints anything else."""
+    asked = dict(line.split("=", 1) for line in lines if "=" in line)
+    if action != "get" or asked.get("protocol") != "https" or asked.get("host") != "github.com":
+        return ""
+    try:
+        token = key("github.token")
+    except StoreError:
+        return ""
+    return f"username=x-access-token\npassword={token}\n"
 
 
 def ref(kind, identity):
@@ -260,6 +285,12 @@ def build_apps():
     return [{"id": a["_id"], "name": a.get("appName"), "branches": a.get("branches"),
              "workflows": {i: w.get("name") for i, w in (a.get("workflows") or {}).items()} or a.get("workflowIds")}
             for a in codemagic("GET", "/apps")["applications"]]
+
+
+@tool("GitHub repositories the stored token can reach, with their default branch and last push. Git on this server signs in with the same token.")
+def github_repos():
+    return [{"name": r["full_name"], "private": r["private"], "default_branch": r["default_branch"], "pushed": r["pushed_at"],
+             "can_push": (r.get("permissions") or {}).get("push")} for r in github("GET", "/user/repos", per_page="100", sort="pushed")]
 
 
 @tool("Starts a Codemagic build. A workflow may itself upload to a store, so it needs approval.", publishes=True,
@@ -545,6 +576,7 @@ def ask_keys():
     step("App Store Connect", ("Path of AuthKey_....p8", "file"), ("Key ID", "text"), ("Issuer ID", "text"), save=save_apple)
     step("Google Play", ("Path of the service account .json", "file"), save=save_google)
     step("Codemagic", ("API token (stays invisible)", "secret"), save=save_codemagic)
+    step("GitHub", ("Personal access token (stays invisible)", "secret"), save=save_github)
     print("\nDone. You can delete the downloaded key files now.")
 
 
@@ -599,6 +631,8 @@ if __name__ == "__main__":
             print(json.dumps(run(sys.argv[2], json.loads(sys.argv[3]) if len(sys.argv) > 3 else {}), ensure_ascii=False, indent=1))
         except StoreError as error:
             sys.exit(str(error))
+    elif sys.argv[1:2] == ["git-credential"] and len(sys.argv) == 3:
+        sys.stdout.write(git_credential(sys.argv[2], sys.stdin.read().splitlines()))
     elif len(sys.argv) > 1:
         sys.exit(__doc__)
     else:

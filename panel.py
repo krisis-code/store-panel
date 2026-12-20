@@ -18,7 +18,7 @@ BASE = os.environ.get("BASE_PATH", "").rstrip("/")
 HTTPS = os.environ.get("INSECURE_HTTP") != "1"
 PROXIES = int(os.environ.get("PROXIES", "1"))
 WINDOW, TRIES = 900, 6
-KEY_FILES = {"uygulama": ["app.json"], "apple": ["apple.p8", "apple.json"], "google": ["google.json"], "codemagic": ["codemagic.token"]}
+KEY_FILES = {"uygulama": ["app.json"], "apple": ["apple.p8", "apple.json"], "google": ["google.json"], "codemagic": ["codemagic.token"], "github": ["github.token"]}
 STAGES = ["Hazırlık", "İnceleme", "Onay", "Yayında"]
 STATES = {  # state: (stage, text, tone)
     "PREPARE_FOR_SUBMISSION": (0, "Hazırlanıyor, henüz gönderilmedi", "wait"),
@@ -278,6 +278,8 @@ def test(name):
         store.android_status()
     elif name == "codemagic":
         store.codemagic("GET", "/apps")
+    elif name == "github":
+        store.github("GET", "/user")
 
 
 def given(field):
@@ -310,13 +312,16 @@ def save(name):
             store.save_apple(given("text"), form.get("key_id", ""), form.get("issuer_id", ""))
         elif name == "google":
             store.save_google(given("text"))
+        elif name == "github":
+            store.save_github(form.get("text", ""))
         else:
             store.save_codemagic(form.get("text", ""))
     except store.StoreError:
         flash({"uygulama": "Uygulama kimliği com.ornek.uygulama gibi yazılmalı.",
                "apple": "Kaydedilmedi. .p8 dosyasını, Key ID ve Issuer ID'yi kontrol et.",
                "google": "Kaydedilmedi. Bu, hizmet hesabının JSON anahtar dosyası değil.",
-               "codemagic": "Kaydedilmedi. Codemagic anahtarını eksiksiz yapıştır."}[name], "bad")
+               "codemagic": "Kaydedilmedi. Codemagic anahtarını eksiksiz yapıştır.",
+               "github": "Kaydedilmedi. GitHub anahtarı ghp_ ya da github_pat_ ile başlar."}[name], "bad")
         return back
     forget()
     app.logger.warning("key saved: %s", name)
@@ -328,7 +333,7 @@ def save(name):
 
 @app.post("/ayarlar/<name>/dene")
 def check(name, before=""):
-    if name not in ("apple", "google", "codemagic"):
+    if name not in ("apple", "google", "codemagic", "github"):
         abort(404)
     try:
         test(name)
@@ -340,7 +345,7 @@ def check(name, before=""):
 
 @app.post("/ayarlar/<name>/sil")
 def remove(name):
-    if name not in ("apple", "google", "codemagic"):
+    if name not in ("apple", "google", "codemagic", "github"):
         abort(404)
     for file in KEY_FILES[name]:
         (store.KEYS / file).unlink(missing_ok=True)
