@@ -17,6 +17,7 @@ CODEMAGIC = "https://api.codemagic.io"
 GITHUB = "https://api.github.com"
 EDITABLE = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "INVALID_BINARY"}
 TOOLS, _cache = {}, {}
+NAME = "store-panel"
 
 
 class StoreError(Exception):
@@ -586,7 +587,7 @@ def answer(message):
         known = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
         wanted = params.get("protocolVersion")
         return {"protocolVersion": wanted if wanted in known else known[-1], "capabilities": {"tools": {}},
-                "serverInfo": {"name": "store-panel", "version": "1.0.0"}}
+                "serverInfo": {"name": NAME, "version": "1.0.0"}}
     if method == "ping":
         return {}
     if method == "tools/list":

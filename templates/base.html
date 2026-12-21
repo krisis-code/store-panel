@@ -18,7 +18,7 @@
   </div>
   {% if not me.must_change %}
   <nav aria-label="Bölümler">
-    {% for page, text in (('home', 'Durum'), ('reviews', 'Yorumlar'), ('guide', 'Anahtarlar'), ('settings', 'Ayarlar'), ('password', 'Hesap')) %}
+    {% for page, text in (('home', 'Durum'), ('reviews', 'Yorumlar'), ('instagram_page', 'Instagram'), ('guide', 'Anahtarlar'), ('settings', 'Ayarlar'), ('password', 'Hesap')) %}
     <a href="{{ url_for(page) }}" {% if request.endpoint == page %}aria-current="page"{% endif %}>{{ text }}</a>
     {% endfor %}
   </nav>

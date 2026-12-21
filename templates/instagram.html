@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Instagram{% endblock %}
+{% block main %}
+<h1>Instagram nasıl gidiyor?</h1>
+{% if ready %}
+<section class="shop"><h2>Son 28 gün</h2><div data-load="{{ url_for('data_instagram', part='hesap') }}"><p class="quiet">Instagram'a soruluyor…</p></div></section>
+<section class="shop"><h2>Son 25 gönderi</h2><div data-load="{{ url_for('data_instagram', part='gonderiler') }}"><p class="quiet">Gönderiler alınıyor, biraz sürebilir…</p></div></section>
+{% else %}
+<section class="shop"><p>Bağlı değil. Anahtarını ekleyince sayıların burada görünür. Panel hesabında paylaşım yapamaz, yalnızca okur.</p><p><a class="button" href="{{ url_for('guide', _anchor='instagram') }}">Anahtarı al</a></p></section>
+{% endif %}
+{% endblock %}

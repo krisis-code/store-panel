@@ -77,3 +77,4 @@ summary { cursor: pointer; color: #0d5687; margin-bottom: 1rem; } details:not([o
 .sign-in { max-width: 22rem; margin: 12vh auto 0; } .sign-in h1 { margin-top: 1rem; } .sign-in button { width: 100%; } .narrow { max-width: 24rem; }
 input.away { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 @media (max-width: 30rem) { main { padding: 1.5rem .875rem 3rem; } .shop { padding: 1.25rem 1rem; } .top-row, .top nav { padding-left: .875rem; padding-right: .875rem; } .top nav { gap: .5rem; justify-content: space-between; font-size: 1rem; } .road li { font-size: .875rem; } }
+.numbers { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .75rem 1rem; margin: 0 0 1rem; } .numbers dt { color: var(--soft); font-size: .9375rem; } .numbers dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }

@@ -193,7 +193,7 @@ class Stores(unittest.TestCase):
         got = [json.loads(l) for l in done.stdout.splitlines()]
         self.assertEqual([1, 2, 3, 4, 5, None], [g["id"] for g in got])
         self.assertEqual("2025-11-25", got[0]["result"]["protocolVersion"])
-        self.assertEqual(len(store.TOOLS), len(got[1]["result"]["tools"]))
+        self.assertEqual(len([n for n in store.TOOLS if not n.startswith("instagram_")]), len(got[1]["result"]["tools"]))
         self.assertTrue(got[2]["result"]["isError"])
         self.assertEqual(-32601, got[3]["error"]["code"])
         self.assertIn("Key missing", got[4]["result"]["content"][0]["text"])

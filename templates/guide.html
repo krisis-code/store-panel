@@ -47,4 +47,15 @@
     <li><p><code>github_pat_</code> ile başlayan metni kopyala ve buraya ekle. GitHub bunu yalnızca bir kez gösterir.</p><a class="button main" href="{{ url_for('settings', _anchor='github') }}">GitHub anahtarını ekle</a></li>
   </ol>
 </section>
+
+<section class="shop" id="instagram">
+  <h2>Instagram {{ done(instagram) }}</h2>
+  <p>Kendi hesabının istatistiklerini okumak için. Hesap <strong>işletme</strong> ya da <strong>içerik üretici</strong> hesabı ve herkese açık olmalı.</p>
+  <ol class="steps">
+    <li><p>Meta'da bir uygulama oluştur. Kullanım amacı sorulursa <strong>Other</strong>, tür sorulursa <strong>Business</strong> seç.</p>{{ out('https://developers.facebook.com/apps/', 'Meta uygulamalarını aç') }}</li>
+    <li><p>Uygulamaya <strong>Instagram</strong> ürününü ekle ve <strong>API setup with Instagram login</strong> sayfasını aç.</p></li>
+    <li><p><strong>Generate access tokens</strong> bölümünde Instagram hesabını ekle ve <strong>Generate token</strong> de. İzin ekranında temel bilgiler ve istatistikler yeter. Paylaşım, yorum ve mesaj izinlerini kapatabiliyorsan kapat.</p></li>
+    <li><p>Çıkan uzun metni kopyala ve buraya ekle. 60 gün geçerlidir, panel kendisi yeniler.</p><a class="button main" href="{{ url_for('settings', _anchor='instagram') }}">Instagram anahtarını ekle</a></li>
+  </ol>
+</section>
 {% endblock %}

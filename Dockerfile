@@ -2,7 +2,7 @@ FROM python:3.14-slim
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir --only-binary :all: -r requirements.txt && useradd --uid 10001 --no-create-home panel
-COPY store.py panel.py ./
+COPY store.py instagram.py panel.py ./
 COPY templates templates
 COPY static static
 USER panel

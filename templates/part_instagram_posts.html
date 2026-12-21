@@ -1,0 +1,8 @@
+{% for p in posts %}
+<article class="review">
+  <h3><a href="{{ p.permalink }}" target="_blank" rel="noopener noreferrer">{{ (p.caption or 'Açıklamasız gönderi')|truncate(90) }}</a></h3>
+  <p class="quiet">{{ p.kind }}, {{ p.timestamp[:10] }}</p>
+  {% if p.rows %}<dl class="numbers">{% for name, value in p.rows %}<div><dt>{{ name }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>
+  {% else %}<p>Instagram bu gönderi için istatistik vermiyor.</p>{% endif %}
+</article>
+{% else %}<p>Henüz gönderi yok.</p>{% endfor %}

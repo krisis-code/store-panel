@@ -80,4 +80,16 @@
   </form>
   {% if github %}{{ remove('github') }}{% endif %}
 </section>
+
+<section class="shop" id="instagram">
+  <h2>Instagram</h2>
+  {{ state('instagram', instagram, '') }}
+  <form method="post" action="{{ url_for('save', name='instagram') }}" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p>{{ where('instagram') }}</p>
+    <label>Access token <input name="text" type="password" autocomplete="off" required></label>
+    <button>{{ 'Yeni anahtarla değiştir' if instagram else 'Instagram anahtarını kaydet' }}</button>
+  </form>
+  {% if instagram %}{{ remove('instagram') }}{% endif %}
+</section>
 {% endblock %}

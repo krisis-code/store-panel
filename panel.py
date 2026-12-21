@@ -6,19 +6,20 @@ panel.py user NAME      create the account, or give it a new first password
 """
 import json, os, secrets, sys, time
 from functools import wraps
-from threading import Lock
+from threading import Lock, Thread
 
 from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
-import store
+import instagram, store
 
 BASE = os.environ.get("BASE_PATH", "").rstrip("/")
 HTTPS = os.environ.get("INSECURE_HTTP") != "1"
 PROXIES = int(os.environ.get("PROXIES", "1"))
 WINDOW, TRIES = 900, 6
-KEY_FILES = {"uygulama": ["app.json"], "apple": ["apple.p8", "apple.json"], "google": ["google.json"], "codemagic": ["codemagic.token"], "github": ["github.token"]}
+KEY_FILES = {"uygulama": ["app.json"], "apple": ["apple.p8", "apple.json"], "google": ["google.json"], "codemagic": ["codemagic.token"], "github": ["github.token"],
+             "instagram": ["instagram.json"]}
 STAGES = ["Hazırlık", "İnceleme", "Onay", "Yayında"]
 STATES = {  # state: (stage, text, tone)
     "PREPARE_FOR_SUBMISSION": (0, "Hazırlanıyor, henüz gönderilmedi", "wait"),
@@ -182,6 +183,8 @@ def explain(error):
         return "Anahtar girilmemiş. Ayarlar'dan ekle."
     if "was not found in App Store Connect" in text:
         return "Anahtar çalışıyor ama bu kimlikte bir uygulama bulunamadı. Uygulama kimliğini kontrol et."
+    if "access token" in text.lower():
+        return "Instagram anahtarı kabul edilmedi. Süresi dolmuş ya da iptal edilmiş olabilir, yenisini ekle."
     if "HTTP 401" in text or "invalid_grant" in text:
         return "Anahtar kabul edilmedi. İptal edilmiş ya da yanlış girilmiş olabilir."
     if "HTTP 403" in text:
@@ -191,15 +194,15 @@ def explain(error):
     return "Mağazaya şu an ulaşılamadı. Birazdan yeniden dene."
 
 
-def recent(name, read):
-    """The stores are asked at most once a minute, however often the page is opened."""
+def recent(name, read, seconds=60):
+    """The stores are asked at most once in this time, however often the page is opened."""
     with _lock:
         value, until = _recent.get(name, (None, 0))
     if time.time() < until:
         return value
     value = read()
     with _lock:
-        _recent[name] = (value, time.time() + 60)
+        _recent[name] = (value, time.time() + seconds)
     return value
 
 
@@ -261,6 +264,61 @@ def data_reviews(shop):
     return render_template("part_reviews.html", rows=rows)
 
 
+# ---------- Instagram ----------
+
+ACCOUNT_ROWS = {"views": "Görüntülenme", "reach": "Erişilen hesap", "accounts_engaged": "Etkileşen hesap", "total_interactions": "Etkileşim", "saves": "Kaydetme",
+                "shares": "Paylaşma", "comments": "Yorum", "profile_views": "Profil ziyareti", "website_clicks": "Bağlantı tıklaması"}
+POST_ROWS = {"views": "Görüntülenme", "reach": "Erişim", "likes": "Beğeni", "comments": "Yorum", "saved": "Kaydetme", "shares": "Paylaşma"}
+KINDS = {"REELS": "Reels", "IMAGE": "Fotoğraf", "VIDEO": "Video", "CAROUSEL_ALBUM": "Kaydırmalı"}
+
+
+@app.template_filter("count_tr")
+def count_tr(value):
+    return "–" if value is None else f"{value:,}".replace(",", ".")
+
+
+@app.get("/instagram")
+def instagram_page():
+    return render_template("instagram.html", ready=has("instagram"))
+
+
+@app.get("/veri/instagram/<part>")
+@signed_in_part
+def data_instagram(part):
+    if part == "hesap":
+        data = recent("ig-account", instagram.instagram_account, 600)
+        now, before = data["now"], data["before"]
+        rows = [{"name": text, "now": now[k], "change": round((now[k] - before[k]) * 100 / before[k]) if before.get(k) else None}
+                for k, text in ACCOUNT_ROWS.items() if now.get(k) is not None]
+        return render_template("part_instagram_account.html", profile=data["profile"], rows=rows, left=data["token_days_left"])
+    if part != "gonderiler":
+        abort(404)
+    posts = []
+    for post in recent("ig-posts", instagram.instagram_posts, 600)["posts"]:
+        n = post["insights"]
+        rows = [(text, count_tr(n[k])) for k, text in POST_ROWS.items() if n.get(k) is not None]
+        if n.get("avg_watch_seconds") is not None:
+            rows.append(("Ortalama izleme", f"{n['avg_watch_seconds']:.1f} sn".replace(".", ",")))
+        if n.get("reels_skip_rate") is not None:
+            rows.append(("İlk 3 saniyede geçen", f"%{n['reels_skip_rate']:.0f}"))
+        kind = "REELS" if post.get("media_product_type") == "REELS" else post.get("media_type")
+        posts.append(post | {"rows": rows, "kind": KINDS.get(kind, kind)})
+    return render_template("part_instagram_posts.html", posts=posts)
+
+
+def keep_notes():
+    """Once a day; this also keeps the token renewed when nobody opens the panel."""
+    while True:
+        try:
+            if has("instagram") and instagram.note_today():
+                app.logger.warning("instagram: noted today's numbers")
+        except store.StoreError as error:
+            app.logger.warning("instagram: %s", error)
+        except Exception as error:
+            app.logger.warning("instagram: %s", type(error).__name__)
+        time.sleep(3600)
+
+
 # ---------- keys ----------
 
 def known():
@@ -280,6 +338,8 @@ def test(name):
         store.codemagic("GET", "/apps")
     elif name == "github":
         store.github("GET", "/user")
+    elif name == "instagram":
+        instagram.profile()
 
 
 def given(field):
@@ -314,6 +374,8 @@ def save(name):
             store.save_google(given("text"))
         elif name == "github":
             store.save_github(form.get("text", ""))
+        elif name == "instagram":
+            instagram.save_token(form.get("text", ""))
         else:
             store.save_codemagic(form.get("text", ""))
     except store.StoreError:
@@ -321,7 +383,8 @@ def save(name):
                "apple": "Kaydedilmedi. .p8 dosyasını, Key ID ve Issuer ID'yi kontrol et.",
                "google": "Kaydedilmedi. Bu, hizmet hesabının JSON anahtar dosyası değil.",
                "codemagic": "Kaydedilmedi. Codemagic anahtarını eksiksiz yapıştır.",
-               "github": "Kaydedilmedi. GitHub anahtarı ghp_ ya da github_pat_ ile başlar."}[name], "bad")
+               "github": "Kaydedilmedi. GitHub anahtarı ghp_ ya da github_pat_ ile başlar.",
+               "instagram": "Kaydedilmedi. Instagram anahtarını eksiksiz yapıştır."}[name], "bad")
         return back
     forget()
     app.logger.warning("key saved: %s", name)
@@ -333,7 +396,7 @@ def save(name):
 
 @app.post("/ayarlar/<name>/dene")
 def check(name, before=""):
-    if name not in ("apple", "google", "codemagic", "github"):
+    if name not in ("apple", "google", "codemagic", "github", "instagram"):
         abort(404)
     try:
         test(name)
@@ -345,7 +408,7 @@ def check(name, before=""):
 
 @app.post("/ayarlar/<name>/sil")
 def remove(name):
-    if name not in ("apple", "google", "codemagic", "github"):
+    if name not in ("apple", "google", "codemagic", "github", "instagram"):
         abort(404)
     for file in KEY_FILES[name]:
         (store.KEYS / file).unlink(missing_ok=True)
@@ -412,4 +475,5 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     else:
         from waitress import serve
+        Thread(target=keep_notes, daemon=True).start()
         serve(app, listen="0.0.0.0:8000", **SERVER)
