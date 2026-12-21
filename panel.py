@@ -4,7 +4,7 @@
 panel.py                run the panel on port 8000
 panel.py user NAME      create the account, or give it a new first password
 """
-import json, os, secrets, sys, time
+import json, mimetypes, os, secrets, sys, time
 from functools import wraps
 from threading import Lock, Thread
 
@@ -17,6 +17,7 @@ import instagram, store
 BASE = os.environ.get("BASE_PATH", "").rstrip("/")
 HTTPS = os.environ.get("INSECURE_HTTP") != "1"
 PROXIES = int(os.environ.get("PROXIES", "1"))
+PHONE = os.environ.get("PHONE_URL", "")  # optional: a test phone page on this same site, shown in the menu
 WINDOW, TRIES = 900, 6
 KEY_FILES = {"uygulama": ["app.json"], "apple": ["apple.p8", "apple.json"], "google": ["google.json"], "codemagic": ["codemagic.token"], "github": ["github.token"],
              "instagram": ["instagram.json"]}
@@ -41,6 +42,7 @@ STATES = {  # state: (stage, text, tone)
 TRACKS = {"production": "Herkese açık", "beta": "Açık test", "alpha": "Kapalı test", "internal": "İç test", "qa": "İç test"}
 RELEASES = {"completed": "Yayında", "inProgress": "Kademeli dağıtılıyor", "halted": "Durduruldu", "draft": "Taslak"}
 
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 app = Flask(__name__)
 _lock, _failed, _recent = Lock(), {}, {}
 
@@ -97,13 +99,13 @@ def page_values():
         return {}
     if "csrf" not in session:
         session["csrf"] = secrets.token_urlsafe(32)
-    return {"csrf": session["csrf"], "me": g.get("me"), "stages": STAGES}
+    return {"csrf": session["csrf"], "me": g.get("me"), "stages": STAGES, "phone": PHONE}
 
 
 @app.after_request
 def headers(response):
     response.headers["Content-Security-Policy"] = ("default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self'; "
-                                                   "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+                                                   "connect-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Robots-Tag"] = "noindex, nofollow"
     response.headers["Referrer-Policy"] = "same-origin"

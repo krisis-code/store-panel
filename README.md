@@ -92,6 +92,7 @@ To report a security problem, use **Report a vulnerability** on the repository's
 | Variable | Meaning | Default |
 | --- | --- | --- |
 | `STORE_KEYS` | Key folder | `~/.store-panel` (`/keys` in Docker) |
+| `PHONE_URL` | Address of a test phone page on the same site; adds a "Telefon" tab to the menu | none |
 | `BASE_PATH` | Path below which the panel is served, such as `/store` | none |
 | `PROXIES` | Number of proxies in front that set `X-Forwarded-For`; `0` for none | `1` |
 | `INSECURE_HTTP` | `1` allows sign-in without HTTPS, for local tests only | off |

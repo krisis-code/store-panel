@@ -1,5 +1,5 @@
 """Uses the panel like a browser does; the stores are pretended."""
-import io, os, re, tempfile, threading, unittest
+import json, io, os, re, tempfile, threading, unittest
 from pathlib import Path
 from unittest import mock
 import requests, waitress
@@ -131,6 +131,20 @@ class Panel(unittest.TestCase):
             self.assertIn(text, page)
             self.assertIn(f'class="here" aria-current="step">{panel.STAGES[stage]}<', page)
         self.assertIn("Anahtar girilmemiş", self.get("/veri/google").text)
+
+    def test_panel_can_be_installed_and_links_the_test_phone(self):
+        page = self.get("/giris").text
+        self.assertIn('rel="manifest" href="/shop/static/app.webmanifest"', page)
+        answer = self.get("/static/app.webmanifest")
+        self.assertEqual("application/manifest+json", answer.mimetype)
+        manifest = json.loads(answer.data)
+        self.assertEqual(("../", "../"), (manifest["start_url"], manifest["scope"]))
+        for icon in manifest["icons"]:
+            self.assertTrue(Path(panel.app.root_path, "static", icon["src"]).exists())
+        self.ready()
+        self.assertNotIn("Telefon</a>", self.get("/hesap").text)
+        with mock.patch("panel.PHONE", "/shop/phone/"):
+            self.assertIn('<a href="/shop/phone/">Telefon</a>', self.get("/hesap").text)
 
     def test_addresses_and_headers(self):
         self.assertEqual(308, self.web.get("/shop").status_code)
