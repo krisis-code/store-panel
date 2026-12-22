@@ -62,6 +62,16 @@ class Panel(unittest.TestCase):
         self.assertEqual(401, self.enter(FIRST, panel.app.test_client()).status_code)
         self.assertNotIn(SECOND, (store.KEYS / "panel.json").read_text())
 
+    def test_signing_out_ends_a_copied_session(self):
+        self.ready()
+        copy = panel.app.test_client()
+        copy.set_cookie(panel.app.config["SESSION_COOKIE_NAME"], self.web.get_cookie(panel.app.config["SESSION_COOKIE_NAME"], "x.test", "/shop").value, domain="x.test", path="/shop", secure=True)
+        self.assertEqual(self.get("/hesap", copy).status_code, 200)
+        self.post("/cikis", {}, "/hesap")
+        self.assertEqual(self.get("/hesap", copy).status_code, 302)
+        self.assertEqual(self.enter().status_code, 302)
+        self.assertEqual(self.get("/hesap").status_code, 200)
+
     def test_guessing_is_stopped_per_address(self):
         for _ in range(panel.TRIES):
             self.assertEqual(401, self.enter("wrong").status_code)

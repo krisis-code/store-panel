@@ -140,6 +140,9 @@ def login():
 
 @app.post("/cikis")
 def logout():
+    me = account()
+    if me and g.me:  # the session lives in the cookie, so a copy of it must stop working too: every device is signed out
+        store.save_key("panel.json", json.dumps({**me, "epoch": me["epoch"] + 1}))
     session.clear()
     return redirect(url_for("login"))
 
@@ -458,7 +461,7 @@ def under_base(inner):
 
 
 app.config.update(SESSION_COOKIE_NAME="store_panel", SESSION_COOKIE_SECURE=HTTPS, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
-                  SESSION_COOKIE_PATH=BASE or "/", PERMANENT_SESSION_LIFETIME=30 * 86400, MAX_CONTENT_LENGTH=200_000, SEND_FILE_MAX_AGE_DEFAULT=3600)
+                  SESSION_COOKIE_PATH=BASE or "/", PERMANENT_SESSION_LIFETIME=14 * 86400, MAX_CONTENT_LENGTH=200_000, SEND_FILE_MAX_AGE_DEFAULT=3600)
 app.wsgi_app = under_base(app.wsgi_app)
 if PROXIES:
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=PROXIES, x_proto=PROXIES, x_host=0, x_prefix=0)
