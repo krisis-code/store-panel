@@ -77,6 +77,27 @@ class Instagram(unittest.TestCase):
         self.assertEqual([1234], [d["followers"] for d in instagram.instagram_history().values()])
         self.assertEqual(1, len(instagram.instagram_history(POST["id"])))
 
+    def test_a_unified_token_asks_the_other_host_for_the_shared_account(self):
+        secret, number = "EA" + "c" * 200, ME["user_id"]
+        instagram.save_token(secret)
+        asked = []
+
+        def meta(method, url, headers=None, params=None):
+            asked.append(url)
+            self.assertNotIn(secret, url + json.dumps(params))
+            if url.endswith("/me/assigned_instagram_accounts"):
+                return {"data": [{"id": number, "username": "someone"}]}
+            if url.endswith("/" + number):
+                return {"id": number, "username": "someone", "followers_count": 1234}
+            return {"data": [POST]} if url.endswith(f"/{number}/media") else {"data": [{"name": n, "values": [{"value": 1}]} for n in params["metric"].split(",")]}
+        with mock.patch("store.send", side_effect=meta):
+            result = store.run("instagram_account", {})
+            self.assertEqual((number, None), (result["profile"]["user_id"], result["token_days_left"]))
+            self.assertEqual(1, len(store.run("instagram_posts", {})["posts"]))
+        self.assertTrue(all(url.startswith("https://graph.facebook.com/") for url in asked))
+        with mock.patch("store.send", return_value={"data": []}), self.assertRaises(StoreError):
+            instagram.profile()
+
     def test_bad_input(self):
         for name, arguments in (("instagram_posts", {"limit": 500}), ("instagram_history", {"post": "../x"}),
                                 ("instagram_download", {"post": "../me", "folder": "/tmp"}), ("instagram_download", {"post": POST["id"], "folder": "relative"})):

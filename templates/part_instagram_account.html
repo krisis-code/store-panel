@@ -2,4 +2,4 @@
 <dl class="numbers">
   {% for r in rows %}<div><dt>{{ r.name }}</dt><dd>{{ r.now|count_tr }}{% if r.change is not none %} <span class="tone {{ 'good' if r.change > 0 else 'bad' if r.change < 0 else 'quiet' }}">{{ '%+d'|format(r.change) }}%</span>{% endif %}</dd></div>{% endfor %}
 </dl>
-<p class="quiet">Yüzdeler önceki 28 güne göre. Instagram'ın sayıları 48 saate kadar gecikebilir.{% if left < 40 %} Anahtarın süresinin dolmasına {{ left }} gün var, yenilenemiyor olabilir.{% endif %}</p>
+<p class="quiet">Yüzdeler önceki 28 güne göre. Instagram'ın sayıları 48 saate kadar gecikebilir.{% if left is not none and left < 40 %} Anahtarın süresinin dolmasına {{ left }} gün var, yenilenemiyor olabilir.{% endif %}</p>

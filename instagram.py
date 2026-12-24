@@ -3,7 +3,9 @@
 
 As an MCP server (stdio):  instagram.py
 From a shell:              instagram.py call TOOL '{"json": "arguments"}'
-The access token is entered in the panel. It lives 60 days and is renewed by itself.
+The access token is entered in the panel. Meta has two kinds, and both work here:
+- "Unified login", the only one for apps made since autumn 2026: starts with EA, belongs to a business portfolio, lives as long as its configuration says.
+- "Instagram login", for older apps: lives 60 days and is renewed by itself.
 """
 import json, re, time, urllib.parse
 from pathlib import Path
@@ -11,7 +13,7 @@ import requests
 import store
 from store import StoreError, tool
 
-GRAPH = "https://graph.instagram.com"
+GRAPH, UNIFIED = "https://graph.instagram.com", "https://graph.facebook.com"
 VERSION = "v27.0"
 DAY = 86400
 RENEW_AFTER, LIFETIME, KEEP_DAYS = 7 * DAY, 60 * DAY, 400
@@ -25,14 +27,20 @@ EXTRA = {"REELS": ["ig_reels_avg_watch_time", "ig_reels_video_view_total_time", 
 
 def save_token(text):
     text = text.strip()
-    if not re.fullmatch(r"[A-Za-z0-9_-]{50,1000}", text):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{50,4000}", text):
         raise StoreError("This is not an Instagram access token")
     now = int(time.time())
     store.save_key("instagram.json", json.dumps({"token": text, "renewed": now, "expires": now + LIFETIME}))
 
 
+def unified(text):
+    return text.startswith("EA")
+
+
 def token():
     data, now = json.loads(store.key("instagram.json")), int(time.time())
+    if unified(data["token"]):
+        return data["token"]
     if now - data["renewed"] > RENEW_AFTER and now - data.get("tried", 0) > 3600:
         try:
             new = store.send("GET", GRAPH + "/refresh_access_token", params={"grant_type": "ig_refresh_token", "access_token": data["token"]})
@@ -44,11 +52,24 @@ def token():
 
 
 def days_left():
-    return max(0, int((json.loads(store.key("instagram.json"))["expires"] - time.time()) // DAY))
+    """None for a unified token: Meta does not say when it ends, and with "Never" it does not."""
+    data = json.loads(store.key("instagram.json"))
+    return None if unified(data["token"]) else max(0, int((data["expires"] - time.time()) // DAY))
 
 
 def ask(path, **params):
-    return store.send("GET", f"{GRAPH}/{VERSION}/{path}", headers={"Authorization": "Bearer " + token()}, params=params)
+    secret = token()
+    return store.send("GET", f"{UNIFIED if unified(secret) else GRAPH}/{VERSION}/{path}", headers={"Authorization": "Bearer " + secret}, params=params)
+
+
+def account():
+    """The path of the account. A unified token stands for the business, so /me is not the Instagram account there."""
+    if not unified(token()):
+        return "me"
+    shared = ask("me/assigned_instagram_accounts", fields="id,username").get("data") or []
+    if not shared:
+        raise StoreError("No Instagram account was shared with this access token")
+    return shared[0]["id"]
 
 
 def refused(error):
@@ -95,8 +116,11 @@ def post_id(value):
 
 
 def profile():
-    data = ask("me", fields="user_id,username,name,account_type,followers_count,follows_count,media_count")
+    path = account()
+    fields = "username,name,followers_count,follows_count,media_count"
+    data = ask(path, fields="user_id,account_type," + fields if path == "me" else fields)
     data = data["data"][0] if isinstance(data.get("data"), list) else data
+    data = data if path == "me" else data | {"user_id": path}
     return {k: data.get(k) for k in ("user_id", "username", "name", "account_type", "followers_count", "follows_count", "media_count")}
 
 
@@ -132,7 +156,7 @@ def instagram_account(days=28):
       limit=("number", "1 to 50, normally 25"), after=("string", "'next' of the previous answer, for older posts"))
 def instagram_posts(limit=25, after=""):
     params = {"after": after} if after else {}
-    page = ask("me/media", fields=FIELDS, limit=number(limit, 1, 50, "limit"), **params)
+    page = ask(account() + "/media", fields=FIELDS, limit=number(limit, 1, 50, "limit"), **params)
     paging = page.get("paging") or {}
     # paging.next itself is a full address that holds the token, so only the cursor goes out
     return {"posts": [with_insights(p) for p in page.get("data", [])],

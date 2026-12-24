@@ -264,6 +264,8 @@ def explain(error):
         return "Anahtar girilmemiş. Ayarlar'dan ekle."
     if "was not found in App Store Connect" in text:
         return "Anahtar çalışıyor ama bu kimlikte bir uygulama bulunamadı. Uygulama kimliğini kontrol et."
+    if "No Instagram account was shared" in text:
+        return "Anahtar çalışıyor ama içinde Instagram hesabı yok. Anahtarı üretirken hesabını da seç."
     if "access token" in text.lower():
         return "Instagram anahtarı kabul edilmedi. Süresi dolmuş ya da iptal edilmiş olabilir, yenisini ekle."
     if "HTTP 401" in text or "invalid_grant" in text:

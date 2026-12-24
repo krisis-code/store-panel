@@ -52,11 +52,13 @@
   <h2>Instagram {{ done(instagram) }}</h2>
   <p>Kendi hesabının istatistiklerini okumak için. Hesap <strong>işletme</strong> ya da <strong>içerik üretici</strong> hesabı ve herkese açık olmalı.</p>
   <ol class="steps">
-    <li><p>Meta'da bir uygulama oluştur. Kullanım amacı sorulursa <strong>Other</strong>, tür sorulursa <strong>Business</strong> seç.</p>{{ out('https://developers.facebook.com/apps/', 'Meta uygulamalarını aç') }}</li>
-    <li><p>Uygulamaya <strong>Instagram</strong> ürününü ekle ve <strong>API setup with Instagram login</strong> sayfasını aç.</p></li>
-    <li><p><strong>Generate access tokens</strong> bölümünde Instagram hesabını ekle ve <strong>Generate token</strong> de. İzin ekranında temel bilgiler ve istatistikler yeter. Paylaşım, yorum ve mesaj izinlerini kapatabiliyorsan kapat.</p></li>
-    <li><p>Çıkan uzun metni kopyala ve buraya ekle. 60 gün geçerlidir, panel kendisi yeniler.</p><a class="button main" href="{{ url_for('settings', _anchor='instagram') }}">Instagram anahtarını ekle</a></li>
+    <li><p>Meta uygulaman bir <strong>işletme portföyüne</strong> bağlı olmalı. Portföyün yoksa Meta uygulamayı kurarken ücretsiz açtırır.</p>{{ out('https://developers.facebook.com/apps/', 'Meta uygulamalarını aç') }}</li>
+    <li><p>Uygulamada <strong>Use cases</strong>, <strong>Manage messaging &amp; content on Instagram</strong>, <strong>Customize</strong>, sonra <strong>API setup with Unified login</strong> yolunu izle.</p></li>
+    <li><p><strong>Configure your app</strong> bölümünde <strong>Create new configuration</strong> de. <strong>Edit permissions</strong> ile <strong>instagram_manage_insights</strong> iznini ekle. Paylaşım, yorum ve reklam izinlerini kaldırabiliyorsan kaldır. Süre olarak <strong>Never</strong> seç, sonra <strong>Use this configuration</strong> de.</p></li>
+    <li><p><strong>Generate access tokens</strong> bölümünde <strong>Add account</strong> ile Instagram hesabını davet et. Daveti Instagram'ın web sitesinde kabul et: Ayarlar, Web sitesi izinleri, Uygulamalar ve web siteleri, Test kullanıcısı davetleri.</p></li>
+    <li><p>Hesap tabloda görününce <strong>Generate token</strong> de. Çıkan uzun metin yalnızca bir kez gösterilir, kopyala ve buraya ekle.</p><a class="button main" href="{{ url_for('settings', _anchor='instagram') }}">Instagram anahtarını ekle</a></li>
   </ol>
+  <p class="quiet">Eski bir uygulamanda <strong>API setup with Instagram login</strong> görünüyorsa oradaki anahtar da olur. O 60 gün geçerlidir, panel kendisi yeniler.</p>
 </section>
 
 <section class="shop" id="cloudflare">
