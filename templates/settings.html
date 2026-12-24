@@ -10,7 +10,7 @@
 {% endmacro %}
 {% macro remove(name) %}
 <details class="remove"><summary>Anahtarı sil</summary>
-  <form method="post" action="{{ url_for('remove', name=name) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><p>Panel bu mağazaya bağlanamaz olur.</p><button class="danger">Evet, sil</button></form>
+  <form method="post" action="{{ url_for('remove', name=name) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><p>Panel buraya bağlanamaz olur.</p><button class="danger">Evet, sil</button></form>
 </details>
 {% endmacro %}
 {% macro where(anchor) %}<a href="{{ url_for('guide', _anchor=anchor) }}">Bunu nereden alacağım?</a>{% endmacro %}
@@ -91,6 +91,18 @@
     <button>{{ 'Yeni anahtarla değiştir' if instagram else 'Instagram anahtarını kaydet' }}</button>
   </form>
   {% if instagram %}{{ remove('instagram') }}{% endif %}
+</section>
+
+<section class="shop" id="cloudflare">
+  <h2>Cloudflare</h2>
+  {{ state('cloudflare', cloudflare, '') }}
+  <form method="post" action="{{ url_for('save', name='cloudflare') }}" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <p>{{ where('cloudflare') }}</p>
+    <label>API token <input name="text" type="password" autocomplete="off" required></label>
+    <button>{{ 'Yeni anahtarla değiştir' if cloudflare else 'Cloudflare anahtarını kaydet' }}</button>
+  </form>
+  {% if cloudflare %}{{ remove('cloudflare') }}{% endif %}
 </section>
 
 <section class="shop" id="plesk">

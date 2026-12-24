@@ -5,11 +5,9 @@ As an MCP server (stdio):  plesk.py
 From a shell:              plesk.py call TOOL '{"json": "arguments"}'
 The address, user name and password are entered in the panel.
 """
-import json, re, sys, urllib.parse
+import json, re, urllib.parse
 import store
 from store import StoreError, tool
-
-METHODS = ("POST", "PUT", "PATCH", "DELETE")
 
 
 def address(text):
@@ -26,9 +24,7 @@ def address(text):
 
 
 def request(login, method, path, body=None):
-    if not re.fullmatch(r"/[A-Za-z0-9_\-./%?&=@,:+]*", path) or ".." in path or "%2e" in path.lower() or path.startswith("//"):
-        raise StoreError("path looks like /domains or /domains/12?name=value, without the address in front")
-    return store.send(method, login["url"] + "/api/v2" + path, auth=(login["user"].encode(), login["password"].encode()),
+    return store.send(method, login["url"] + "/api/v2" + store.api_path(path), auth=(login["user"].encode(), login["password"].encode()),
                       headers={"Accept": "application/json"}, **({"json": body} if body is not None else {}))
 
 
@@ -63,21 +59,10 @@ def plesk_read(path):
 @tool("Changes something in the hosting account through Plesk's REST API: a site, database, mailbox, FTP account and so on.", publishes=True,
       method=("string!", "POST, PUT, PATCH or DELETE"), path=("string!", "Path after /api/v2"), body=("object", "JSON body"))
 def plesk_change(method, path, body=None):
-    if method not in METHODS:
+    if method not in store.CHANGES:
         raise StoreError("method must be POST, PUT, PATCH or DELETE")
     return ask(method, path, body)
 
 
 if __name__ == "__main__":
-    for other in [n for n in store.TOOLS if not n.startswith("plesk_")]:
-        del store.TOOLS[other]
-    store.NAME = "plesk"
-    if sys.argv[1:2] == ["call"] and len(sys.argv) > 2:
-        try:
-            print(json.dumps(store.run(sys.argv[2], json.loads(sys.argv[3]) if len(sys.argv) > 3 else {}), ensure_ascii=False, indent=1))
-        except StoreError as error:
-            sys.exit(str(error))
-    elif len(sys.argv) > 1:
-        sys.exit(__doc__)
-    else:
-        store.serve()
+    store.main("plesk", __doc__)

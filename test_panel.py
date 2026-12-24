@@ -150,6 +150,24 @@ class Panel(unittest.TestCase):
         self.post("/ayarlar/plesk/sil", {}, "/ayarlar")
         self.assertFalse((store.KEYS / "plesk.json").exists())
 
+    def test_cloudflare_token_is_kept_only_when_it_works(self):
+        self.ready()
+        token, file = "cfut_" + "a" * 48, store.KEYS / "cloudflare.token"
+        for given, answer, said in (("cfk_" + "a" * 48, None, "Global API Key"), ("short", None, "eksiksiz"), (token, {"result": []}, "hiçbir alan adını görmüyor"),
+                                    (token, store.StoreError("GET /client/v4/zones: HTTP 403: 9109: Invalid access token"), "kabul etmedi"),
+                                    (token, store.StoreError("GET /client/v4/zones: HTTP 403: 9109: Cannot use the access token from location: 1.2.3.4"), "IP")):
+            with mock.patch("store.send", side_effect=[answer]):
+                self.post("/ayarlar/cloudflare", {"text": given}, "/ayarlar")
+            self.assertIn(said, self.get("/ayarlar").text)
+            self.assertFalse(file.exists())
+        with mock.patch("store.send", return_value={"result": [{"id": "1", "name": "example.com"}]}):
+            self.post("/ayarlar/cloudflare", {"text": f" {token} "}, "/ayarlar")
+        page = self.get("/ayarlar").text
+        self.assertIn("Bağlantı çalışıyor", page)
+        self.assertNotIn(token, page)
+        self.assertEqual((token, 0o600), (file.read_text(), file.stat().st_mode & 0o777))
+        self.assertIn("permissionGroupKeys=%5B%7B%22key%22%3A%22zone%22", self.get("/anahtarlar").text)
+
     def test_store_texts_are_escaped_and_states_shown(self):
         self.ready()
         bad = [{"id": "1", "rating": 4, "title": "<script>x</script>", "body": "ok", "createdDate": "2026-12-01"}]

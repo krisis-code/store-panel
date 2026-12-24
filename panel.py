@@ -12,7 +12,7 @@ from flask import Flask, abort, flash, g, redirect, render_template, request, se
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
-import instagram, plesk, store
+import cloudflare, instagram, plesk, store
 
 BASE = os.environ.get("BASE_PATH", "").rstrip("/")
 HTTPS = os.environ.get("INSECURE_HTTP") != "1"
@@ -20,7 +20,7 @@ PROXIES = int(os.environ.get("PROXIES", "1"))
 PHONE = os.environ.get("PHONE_URL", "")  # optional: a test phone page on this same site, shown in the menu
 WINDOW, TRIES = 900, 6
 KEY_FILES = {"uygulama": ["app.json"], "apple": ["apple.p8", "apple.json"], "google": ["google.json"], "codemagic": ["codemagic.token"], "github": ["github.token"],
-             "instagram": ["instagram.json"], "plesk": ["plesk.json"]}
+             "instagram": ["instagram.json"], "plesk": ["plesk.json"], "cloudflare": ["cloudflare.token"]}
 STAGES = ["Hazırlık", "İnceleme", "Onay", "Yayında"]
 STATES = {  # state: (stage, text, tone)
     "PREPARE_FOR_SUBMISSION": (0, "Hazırlanıyor, henüz gönderilmedi", "wait"),
@@ -214,6 +214,25 @@ def explain_plesk(error):
     return "Plesk'e ulaşılamadı. Adresi ve port numarasını kontrol et."
 
 
+def explain_cloudflare(error):
+    text = str(error)
+    if "Key missing" in text:
+        return "Cloudflare anahtarı girilmemiş."
+    if "Global API Key" in text:
+        return "Bu, hesabın her şeyine yetkili Global API Key. Onun yerine API token oluştur."
+    if "not a Cloudflare" in text:
+        return "Cloudflare anahtarını eksiksiz yapıştır."
+    if "sees no domain" in text:
+        return "Anahtar çalışıyor ama hiçbir alan adını görmüyor. Zone için Read yetkisi ver ve tüm alan adlarını seç."
+    if "from location" in text:
+        return "Anahtar yalnızca başka bir IP adresinden kullanılabiliyor. IP sınırını kaldır ya da bu sunucunun adresini yaz."
+    if "10000" in text:
+        return "Anahtarın yetkisi yetmiyor. Zone için Read yetkisi olduğunu kontrol et."
+    if any(sign in text for sign in ("HTTP 400", "HTTP 401", "HTTP 403")):
+        return "Cloudflare anahtarı kabul etmedi. Silinmiş, süresi dolmuş ya da eksik yapıştırılmış olabilir."
+    return "Cloudflare'e şu an ulaşılamadı. Birazdan yeniden dene."
+
+
 def recent(name, read, seconds=60):
     """The stores are asked at most once in this time, however often the page is opened."""
     with _lock:
@@ -363,6 +382,8 @@ def test(name):
         instagram.profile()
     elif name == "plesk":
         plesk.plesk_sites()
+    elif name == "cloudflare":
+        cloudflare.cloudflare_domains()
 
 
 def given(field):
@@ -390,6 +411,8 @@ def save(name):
     back = redirect(url_for("settings", _anchor=name))
     if name == "plesk":
         return save_plesk(form, back)
+    if name == "cloudflare":
+        return save_cloudflare(form, back)
     try:
         if name == "uygulama":
             store.save_app(form.get("ios", "").strip(), form.get("android", "").strip())
@@ -435,28 +458,39 @@ def save_plesk(form, back):
     return back
 
 
+def save_cloudflare(form, back):
+    try:
+        cloudflare.save_token(form.get("text", ""))
+        flash("Kaydedildi. Bağlantı çalışıyor.", "good")
+    except store.StoreError as error:
+        app.logger.warning("cloudflare: %s", error)
+        flash("Kaydedilmedi. " + explain_cloudflare(error), "bad")
+    forget()
+    return back
+
+
 @app.post("/ayarlar/<name>/dene")
 def check(name, before=""):
-    if name not in ("apple", "google", "codemagic", "github", "instagram", "plesk"):
+    if name not in ("apple", "google", "codemagic", "github", "instagram", "plesk", "cloudflare"):
         abort(404)
     try:
         test(name)
         flash(before + "Bağlantı çalışıyor.", "good")
     except store.StoreError as error:
         app.logger.warning("%s: %s", name, error)
-        flash(before + (explain_plesk if name == "plesk" else explain)(error), "bad")
+        flash(before + {"plesk": explain_plesk, "cloudflare": explain_cloudflare}.get(name, explain)(error), "bad")
     return redirect(url_for("settings", _anchor=name))
 
 
 @app.post("/ayarlar/<name>/sil")
 def remove(name):
-    if name not in ("apple", "google", "codemagic", "github", "instagram", "plesk"):
+    if name not in ("apple", "google", "codemagic", "github", "instagram", "plesk", "cloudflare"):
         abort(404)
     for file in KEY_FILES[name]:
         (store.KEYS / file).unlink(missing_ok=True)
     forget()
     app.logger.warning("key removed: %s", name)
-    flash("Plesk bilgileri bu sunucudan silindi." if name == "plesk" else "Anahtar bu sunucudan silindi. Mağazanın kendi sayfasından da iptal et.", "good")
+    flash("Plesk bilgileri bu sunucudan silindi." if name == "plesk" else "Anahtar bu sunucudan silindi. Aldığın sayfadan da iptal et.", "good")
     return redirect(url_for("settings", _anchor=name))
 
 

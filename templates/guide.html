@@ -58,4 +58,15 @@
     <li><p>Çıkan uzun metni kopyala ve buraya ekle. 60 gün geçerlidir, panel kendisi yeniler.</p><a class="button main" href="{{ url_for('settings', _anchor='instagram') }}">Instagram anahtarını ekle</a></li>
   </ol>
 </section>
+
+<section class="shop" id="cloudflare">
+  <h2>Cloudflare {{ done(cloudflare) }}</h2>
+  <p>Alan adlarının DNS kayıtlarını ve ayarlarını yönetmek için.</p>
+  <ol class="steps">
+    <li><p>Cloudflare'e gir ve anahtar formunu aç. Gereken yetkiler hazır seçili gelir.</p>{{ out('https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=%5B%7B%22key%22%3A%22zone%22%2C%22type%22%3A%22read%22%7D%2C%7B%22key%22%3A%22dns%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22zone_settings%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22cache%22%2C%22type%22%3A%22purge%22%7D%2C%7B%22key%22%3A%22analytics%22%2C%22type%22%3A%22read%22%7D%5D&accountId=%2A&zoneId=all&name=Panel', 'Cloudflare anahtar formunu aç') }}</li>
+    <li><p>Şu beş yetkiyi kontrol et, eksik olanı ekle: <strong>Zone</strong> Read, <strong>DNS</strong> Edit, <strong>Zone Settings</strong> Edit, <strong>Cache Purge</strong> Purge, <strong>Analytics</strong> Read. Alan adlarında hepsi seçili kalsın.</p></li>
+    <li><p><strong>Continue to summary</strong>, sonra <strong>Create token</strong> de.</p></li>
+    <li><p><code>cfut_</code> ile başlayan metni kopyala ve buraya ekle. Cloudflare bunu yalnızca bir kez gösterir.</p><a class="button main" href="{{ url_for('settings', _anchor='cloudflare') }}">Cloudflare anahtarını ekle</a></li>
+  </ol>
+</section>
 {% endblock %}

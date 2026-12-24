@@ -91,7 +91,7 @@ class Stores(unittest.TestCase):
         good = dict(build_start=dict(app_id="a", workflow="w", branch="b"), ios_submit=dict(version_number="1.9.0"), ios_release=dict(version_number="1.9.0"),
                     android_release=dict(track="production", version_code="1"), android_listing=dict(language="tr-TR", title="x"),
                     review_reply=dict(store="ios", review="1", text="x"))
-        self.assertEqual(set(good), {n for n, t in store.TOOLS.items() if t["publishes"] and not n.startswith("plesk_")})
+        self.assertEqual(set(good), {n for n, t in store.TOOLS.items() if t["publishes"] and not n.startswith(("plesk_", "cloudflare_"))})
         for name, arguments in good.items():
             for confirm in ({}, {"confirm": False}):
                 with self.assertRaisesRegex(store.StoreError, "Nothing was sent"):
@@ -193,7 +193,7 @@ class Stores(unittest.TestCase):
         got = [json.loads(l) for l in done.stdout.splitlines()]
         self.assertEqual([1, 2, 3, 4, 5, None], [g["id"] for g in got])
         self.assertEqual("2025-11-25", got[0]["result"]["protocolVersion"])
-        self.assertEqual(len([n for n in store.TOOLS if not n.startswith(("instagram_", "plesk_"))]), len(got[1]["result"]["tools"]))
+        self.assertEqual(len([n for n in store.TOOLS if not n.startswith(("instagram_", "plesk_", "cloudflare_"))]), len(got[1]["result"]["tools"]))
         self.assertTrue(got[2]["result"]["isError"])
         self.assertEqual(-32601, got[3]["error"]["code"])
         self.assertIn("Key missing", got[4]["result"]["content"][0]["text"])

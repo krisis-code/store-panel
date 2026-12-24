@@ -16,6 +16,7 @@ PLAY = "https://androidpublisher.googleapis.com"
 CODEMAGIC = "https://api.codemagic.io"
 GITHUB = "https://api.github.com"
 EDITABLE = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "INVALID_BINARY"}
+CHANGES = ("POST", "PUT", "PATCH", "DELETE")
 TOOLS, _cache = {}, {}
 NAME = "store-panel"
 
@@ -138,11 +139,18 @@ def reason(answer):
     try:
         body = answer.json()
         if "errors" in body:
-            return "; ".join(f"{e.get('code')}: {e.get('detail') or e.get('title')}" for e in body["errors"])[:1500]
+            return "; ".join(f"{e.get('code')}: {e.get('detail') or e.get('title') or e.get('message')}" for e in body["errors"])[:1500]
         error = body.get("error")
         return str(error.get("message") if isinstance(error, dict) else body.get("error_description") or error or body)[:1500]
     except (ValueError, AttributeError):
         return answer.text[:300]
+
+
+def api_path(path):
+    """A path that comes from a tool call must stay inside the API it is meant for."""
+    if not re.fullmatch(r"/[A-Za-z0-9_\-./%?&=@,:+]*", path) or ".." in path or "%2e" in path.lower() or path.startswith("//"):
+        raise StoreError("path looks like /domains or /domains/12?name=value, without the address in front")
+    return path
 
 
 def apple(method, path, body=None, **params):
@@ -622,6 +630,23 @@ def serve():
         except LookupError:
             reply["error"] = {"code": -32601, "message": "Method not found"}
         print(json.dumps(reply, ensure_ascii=False), flush=True)
+
+
+def main(name, usage):
+    """For the modules that are an MCP server of their own: only the tools that carry their name."""
+    global NAME
+    NAME = name
+    for other in [n for n in TOOLS if not n.startswith(name + "_")]:
+        del TOOLS[other]
+    if sys.argv[1:2] == ["call"] and len(sys.argv) > 2:
+        try:
+            print(json.dumps(run(sys.argv[2], json.loads(sys.argv[3]) if len(sys.argv) > 3 else {}), ensure_ascii=False, indent=1))
+        except StoreError as error:
+            sys.exit(str(error))
+    elif len(sys.argv) > 1:
+        sys.exit(usage)
+    else:
+        serve()
 
 
 if __name__ == "__main__":

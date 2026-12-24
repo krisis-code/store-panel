@@ -5,7 +5,7 @@ As an MCP server (stdio):  instagram.py
 From a shell:              instagram.py call TOOL '{"json": "arguments"}'
 The access token is entered in the panel. It lives 60 days and is renewed by itself.
 """
-import json, re, sys, time, urllib.parse
+import json, re, time, urllib.parse
 from pathlib import Path
 import requests
 import store
@@ -232,15 +232,4 @@ def instagram_history(post=""):
 
 
 if __name__ == "__main__":
-    for other in [n for n in store.TOOLS if not n.startswith("instagram_")]:
-        del store.TOOLS[other]
-    store.NAME = "instagram"
-    if sys.argv[1:2] == ["call"] and len(sys.argv) > 2:
-        try:
-            print(json.dumps(store.run(sys.argv[2], json.loads(sys.argv[3]) if len(sys.argv) > 3 else {}), ensure_ascii=False, indent=1))
-        except StoreError as error:
-            sys.exit(str(error))
-    elif len(sys.argv) > 1:
-        sys.exit(__doc__)
-    else:
-        store.serve()
+    store.main("instagram", __doc__)
