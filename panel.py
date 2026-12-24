@@ -4,9 +4,10 @@
 panel.py                run the panel on port 8000
 panel.py user NAME      create the account, or give it a new first password
 """
-import json, mimetypes, os, secrets, sys, time
+import base64, hashlib, hmac, json, mimetypes, os, secrets, sys, time
 from functools import wraps
 from threading import Lock, Thread
+from urllib.parse import quote
 
 from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -57,10 +58,47 @@ def account():
 
 
 def set_password(user, password, must_change):
+    """must_change is for a first password from the shell: that also ends the second step, for an owner who lost the phone."""
     old = account() or {}
+    second = {} if must_change else {k: old[k] for k in ("code_key", "code_last", "spare") if k in old}
     store.save_key("panel.json", json.dumps({
         "user": user, "password": generate_password_hash(password), "must_change": must_change,
-        "epoch": old.get("epoch", 0) + 1, "secret": old.get("secret") or secrets.token_hex(32)}))
+        "epoch": old.get("epoch", 0) + 1, "secret": old.get("secret") or secrets.token_hex(32), **second}))
+
+
+def code_at(key, step):
+    """The six digits an authenticator app shows (RFC 6238)."""
+    digest = hmac.new(base64.b32decode(key), step.to_bytes(8, "big"), hashlib.sha1).digest()
+    at = digest[-1] & 15
+    return f"{(int.from_bytes(digest[at:at + 4], 'big') & 0x7fffffff) % 1000000:06d}"
+
+
+def step_of(key, code):
+    now = int(time.time()) // 30
+    return next((s for s in (now, now - 1, now + 1) if secrets.compare_digest(code_at(key, s).encode(), code.encode())), None)
+
+
+def second_step(me, code):
+    """True when no second step is on, or the code is right. A code and a spare code work only once."""
+    if not me.get("code_key"):
+        return True
+    code = "".join(code.split()).lower()[:40]
+    with _lock:
+        me = account()
+        step = step_of(me["code_key"], code)
+        if step is not None and step > me.get("code_last", 0):
+            store.save_key("panel.json", json.dumps({**me, "code_last": step}))
+            return True
+        spare = hashlib.sha256(code.encode()).hexdigest()
+        if spare in me.get("spare", []):
+            store.save_key("panel.json", json.dumps({**me, "spare": [s for s in me["spare"] if s != spare]}))
+            return True
+    return False
+
+
+def wrong():
+    with _lock:
+        _failed.setdefault(request.remote_addr, []).append(time.time())
 
 
 def blocked(address):
@@ -99,7 +137,7 @@ def page_values():
         return {}
     if "csrf" not in session:
         session["csrf"] = secrets.token_urlsafe(32)
-    return {"csrf": session["csrf"], "me": g.get("me"), "stages": STAGES, "phone": PHONE}
+    return {"csrf": session["csrf"], "me": g.get("me"), "stages": STAGES, "phone": PHONE, "second": bool((account() or {}).get("code_key"))}
 
 
 @app.after_request
@@ -123,7 +161,8 @@ def login():
             return render_template("login.html", error="Çok fazla yanlış deneme oldu. 15 dakika sonra yeniden dene."), 429
         me = account()
         right = check_password_hash(me["password"], request.form.get("password", "")[:200])
-        if right and secrets.compare_digest(request.form.get("user", "").strip().lower().encode(), me["user"].lower().encode()):
+        right = right and secrets.compare_digest(request.form.get("user", "").strip().lower().encode(), me["user"].lower().encode())
+        if right and second_step(me, request.form.get("code", "")):
             with _lock:
                 _failed.pop(request.remote_addr, None)
             session.clear()
@@ -131,10 +170,9 @@ def login():
             session["epoch"] = me["epoch"]
             app.logger.warning("signed in from %s", request.remote_addr)
             return redirect(url_for("home"))
-        with _lock:
-            _failed.setdefault(request.remote_addr, []).append(time.time())
+        wrong()
         app.logger.warning("wrong sign-in from %s", request.remote_addr)
-        return render_template("login.html", error="Kullanıcı adı ya da şifre yanlış."), 401
+        return render_template("login.html", error="Bilgilerden biri yanlış."), 401
     return render_template("login.html")
 
 
@@ -154,8 +192,7 @@ def password():
         if blocked(request.remote_addr):
             flash("Çok fazla yanlış deneme oldu. 15 dakika sonra yeniden dene.", "bad")
         elif not check_password_hash(g.me["password"], old):
-            with _lock:
-                _failed.setdefault(request.remote_addr, []).append(time.time())
+            wrong()
             flash("Şu anki şifren yanlış.", "bad")
         elif not 12 <= len(new) <= 200:
             flash("Yeni şifre en az 12 karakter olmalı.", "bad")
@@ -171,6 +208,45 @@ def password():
             return redirect(url_for("settings" if first else "password"))
         return redirect(url_for("password"))
     return render_template("password.html")
+
+
+@app.route("/iki-adim", methods=["GET", "POST"])
+def second():
+    """Turns the second step on or off. It is on only after a first right code, so nobody locks themselves out."""
+    me, on = g.me, bool(g.me.get("code_key"))
+    if request.method == "GET":
+        key = None if on else me.get("code_new")
+        if not on and not key:
+            key = base64.b32encode(secrets.token_bytes(20)).decode()
+            store.save_key("panel.json", json.dumps({**me, "code_new": key}))
+        site = quote("Mağaza paneli")
+        link = key and f"otpauth://totp/{site}:{quote(me['user'])}?secret={key}&issuer={site}"
+        return render_template("second.html", on=on, key=key, link=link, left=len(me.get("spare", [])))
+    code = "".join(request.form.get("code", "").split())
+    if blocked(request.remote_addr):
+        flash("Çok fazla yanlış deneme oldu. 15 dakika sonra yeniden dene.", "bad")
+    elif not check_password_hash(me["password"], request.form.get("password", "")[:200]):
+        wrong()
+        flash("Şifren yanlış.", "bad")
+    elif on:
+        if second_step(me, code):
+            kept = {k: v for k, v in account().items() if k not in ("code_key", "code_last", "spare")}
+            store.save_key("panel.json", json.dumps(kept))
+            flash("İki adımlı giriş kapandı.", "good")
+        else:
+            wrong()
+            flash("Kod yanlış ya da az önce kullanıldı. Yeni kodu bekle.", "bad")
+    elif not me.get("code_new") or (step := step_of(me["code_new"], code)) is None:
+        wrong()
+        flash("Kod tutmadı. Uygulamadaki yeni kodu yaz.", "bad")
+    else:
+        spare = [secrets.token_hex(5) for _ in range(6)]
+        kept = {k: v for k, v in me.items() if k != "code_new"}
+        store.save_key("panel.json", json.dumps({**kept, "code_key": me["code_new"], "code_last": step, "epoch": me["epoch"] + 1,
+                                                 "spare": [hashlib.sha256(s.encode()).hexdigest() for s in spare]}))
+        session["epoch"] = me["epoch"] + 1
+        return render_template("second.html", on=True, spare=spare, left=len(spare))
+    return redirect(url_for("second"))
 
 
 # ---------- stores ----------

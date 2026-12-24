@@ -1,5 +1,5 @@
 """Uses the panel like a browser does; the stores are pretended."""
-import json, io, os, re, tempfile, threading, unittest
+import json, io, os, re, tempfile, threading, time, unittest
 from pathlib import Path
 from unittest import mock
 import requests, waitress
@@ -194,6 +194,47 @@ class Panel(unittest.TestCase):
         self.assertNotIn("Telefon</a>", self.get("/hesap").text)
         with mock.patch("panel.PHONE", "/shop/phone/"):
             self.assertIn('<a href="/shop/phone/">Telefon</a>', self.get("/hesap").text)
+
+    def test_second_step(self):
+        self.assertEqual("287082", panel.code_at("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", 1))  # RFC 6238
+        self.ready()
+        other = panel.app.test_client()
+        self.enter(web=other)
+        key = re.search(r'class="key">([A-Z2-7]+)<', self.get("/iki-adim").text).group(1)
+        self.assertIn(key, self.get("/iki-adim").text)  # the same key until it is confirmed
+        now = [int(time.time())]
+        code = lambda: panel.code_at(key, now[0] // 30)
+        with mock.patch("panel.time.time", lambda: now[0]):
+            self.post("/iki-adim", {"password": SECOND, "code": "000000"}, "/iki-adim")
+            self.post("/iki-adim", {"password": "wrong", "code": code()}, "/iki-adim")
+            self.assertNotIn("code_key", panel.account())
+            page = self.post("/iki-adim", {"password": SECOND, "code": code()}, "/iki-adim").text
+            spare = re.findall(r"<li><code>([0-9a-f]{10})</code>", page)
+            self.assertEqual(6, len(spare))
+            self.assertNotIn(spare[0], (store.KEYS / "panel.json").read_text())
+            self.assertEqual(200, self.get("/ayarlar").status_code)
+            self.assertEqual(302, self.get("/ayarlar", other).status_code)
+            panel._failed.clear()
+
+            def enter(code):
+                web = panel.app.test_client()
+                return self.post("/giris", {"user": "owner", "password": SECOND, "code": code}, web=web).status_code
+            self.assertIn('name="code"', self.get("/giris", other).text)
+            self.assertEqual(401, enter(""))
+            self.assertEqual(401, enter(code()))  # used when it was switched on
+            now[0] += 60
+            self.assertEqual(302, enter(code()[:3] + " " + code()[3:]))
+            self.assertEqual(401, enter(code()))
+            self.assertEqual(302, enter(spare[0]))
+            self.assertEqual(401, enter(spare[0]))
+            panel._failed.clear()
+            # A new password keeps the second step; a first password from the shell ends it.
+            self.post("/hesap", {"old": SECOND, "new": "another long password", "again": "another long password"}, "/hesap")
+            self.assertIn("code_key", panel.account())
+            now[0] += 60
+            self.post("/iki-adim", {"password": "another long password", "code": code()}, "/iki-adim")
+            self.assertNotIn("code_key", panel.account())
+            self.assertNotIn('name="code"', self.get("/giris", other).text)
 
     def test_addresses_and_headers(self):
         self.assertEqual(308, self.web.get("/shop").status_code)

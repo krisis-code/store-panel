@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}İki adımlı giriş{% endblock %}
+{% block main %}
+<h1>İki adımlı giriş</h1>
+{% if spare %}
+<p class="note good" role="status">Açıldı. Diğer cihazlardaki oturumlar kapandı.</p>
+<p class="lead">Telefonunu kaybedersen bu yedek kodlardan biriyle girersin. Her biri bir kez çalışır ve bir daha gösterilmez, şimdi bir yere kaydet.</p>
+<ul class="codes">{% for code in spare %}<li><code>{{ code }}</code></li>{% endfor %}</ul>
+<p><a class="button" href="{{ url_for('home') }}">Kaydettim, devam et</a></p>
+{% else %}
+{% if on %}
+<p class="lead">Açık. Kalan yedek kod: {{ left }}</p>
+{% else %}
+<ol class="steps">
+  <li><p>Telefonundaysan düğmeye bas, Şifreler uygulaması ya da doğrulama uygulaman açılır.</p><p><a class="button" href="{{ link }}">Telefona ekle</a></p></li>
+  <li><p>Olmazsa doğrulama uygulamasında "kurulum anahtarı gir" de ve bunu yaz:</p><p><code class="key">{{ key }}</code></p></li>
+  <li><p>Uygulamada çıkan 6 haneyi aşağıya yaz.</p></li>
+</ol>
+{% endif %}
+<form class="narrow" method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input class="away" name="user" value="{{ me.user }}" autocomplete="username" tabindex="-1" aria-hidden="true" readonly>
+  <label>Kod <input name="code" autocomplete="one-time-code" inputmode="numeric" autocapitalize="none" spellcheck="false" required></label>
+  <label>Panel şifren <input name="password" type="password" autocomplete="current-password" required></label>
+  <button>{{ 'Kapat' if on else 'Aç' }}</button>
+</form>
+{% endif %}
+{% endblock %}
