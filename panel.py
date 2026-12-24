@@ -12,7 +12,7 @@ from flask import Flask, abort, flash, g, redirect, render_template, request, se
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
-import instagram, store
+import instagram, plesk, store
 
 BASE = os.environ.get("BASE_PATH", "").rstrip("/")
 HTTPS = os.environ.get("INSECURE_HTTP") != "1"
@@ -20,7 +20,7 @@ PROXIES = int(os.environ.get("PROXIES", "1"))
 PHONE = os.environ.get("PHONE_URL", "")  # optional: a test phone page on this same site, shown in the menu
 WINDOW, TRIES = 900, 6
 KEY_FILES = {"uygulama": ["app.json"], "apple": ["apple.p8", "apple.json"], "google": ["google.json"], "codemagic": ["codemagic.token"], "github": ["github.token"],
-             "instagram": ["instagram.json"]}
+             "instagram": ["instagram.json"], "plesk": ["plesk.json"]}
 STAGES = ["Hazırlık", "İnceleme", "Onay", "Yayında"]
 STATES = {  # state: (stage, text, tone)
     "PREPARE_FOR_SUBMISSION": (0, "Hazırlanıyor, henüz gönderilmedi", "wait"),
@@ -199,6 +199,21 @@ def explain(error):
     return "Mağazaya şu an ulaşılamadı. Birazdan yeniden dene."
 
 
+def explain_plesk(error):
+    text = str(error)
+    if "Key missing" in text:
+        return "Plesk bilgileri girilmemiş."
+    if "HTTP 401" in text:
+        return "Plesk kullanıcı adını ya da şifreyi kabul etmedi."
+    if "access policy" in text:
+        return "Plesk bu sunucunun adresine API erişimi vermiyor. Bunu barındırma firması açabilir."
+    if "HTTP 403" in text:
+        return "Plesk bu hesaba API izni vermiyor. Barındırma firmasına sor."
+    if "HTTP" in text:
+        return "Plesk beklenmeyen bir cevap verdi. Birazdan yeniden dene."
+    return "Plesk'e ulaşılamadı. Adresi ve port numarasını kontrol et."
+
+
 def recent(name, read, seconds=60):
     """The stores are asked at most once in this time, however often the page is opened."""
     with _lock:
@@ -331,7 +346,8 @@ def known():
     read = lambda name: json.loads(store.key(name))
     shown = {name: has(name) for name in KEY_FILES}
     return shown | {"ids": read("app.json") if shown["uygulama"] else {}, "key_id": read("apple.json")["key_id"] if shown["apple"] else None,
-                    "email": read("google.json")["client_email"] if shown["google"] else None}
+                    "email": read("google.json")["client_email"] if shown["google"] else None,
+                    "plesk_login": {k: v for k, v in read("plesk.json").items() if k != "password"} if shown["plesk"] else {}}
 
 
 def test(name):
@@ -345,6 +361,8 @@ def test(name):
         store.github("GET", "/user")
     elif name == "instagram":
         instagram.profile()
+    elif name == "plesk":
+        plesk.plesk_sites()
 
 
 def given(field):
@@ -370,6 +388,8 @@ def save(name):
         abort(404)
     form = request.form
     back = redirect(url_for("settings", _anchor=name))
+    if name == "plesk":
+        return save_plesk(form, back)
     try:
         if name == "uygulama":
             store.save_app(form.get("ios", "").strip(), form.get("android", "").strip())
@@ -399,27 +419,44 @@ def save(name):
     return check(name, "Kaydedildi. ")
 
 
+def save_plesk(form, back):
+    try:
+        plesk.save_login(form.get("url", "")[:300], form.get("user", ""), form.get("password", ""))
+        text, tone = "Kaydedildi. Bağlantı çalışıyor.", "good"
+    except store.StoreError as error:
+        app.logger.warning("plesk: %s", error)
+        if str(error).startswith("GET "):
+            text = ("Kaydedilmedi. " if "HTTP 401" in str(error) else "Kaydedildi ama bağlanılamadı. ") + explain_plesk(error)
+        else:
+            text = "Kaydedilmedi. Adres https://plesk.ornek.com:8443 gibi olmalı, kullanıcı adı ve şifre boş kalmamalı."
+        tone = "bad"
+    forget()
+    flash(text, tone)
+    return back
+
+
 @app.post("/ayarlar/<name>/dene")
 def check(name, before=""):
-    if name not in ("apple", "google", "codemagic", "github", "instagram"):
+    if name not in ("apple", "google", "codemagic", "github", "instagram", "plesk"):
         abort(404)
     try:
         test(name)
         flash(before + "Bağlantı çalışıyor.", "good")
     except store.StoreError as error:
-        flash(before + explain(error), "bad")
+        app.logger.warning("%s: %s", name, error)
+        flash(before + (explain_plesk if name == "plesk" else explain)(error), "bad")
     return redirect(url_for("settings", _anchor=name))
 
 
 @app.post("/ayarlar/<name>/sil")
 def remove(name):
-    if name not in ("apple", "google", "codemagic", "github", "instagram"):
+    if name not in ("apple", "google", "codemagic", "github", "instagram", "plesk"):
         abort(404)
     for file in KEY_FILES[name]:
         (store.KEYS / file).unlink(missing_ok=True)
     forget()
     app.logger.warning("key removed: %s", name)
-    flash("Anahtar bu sunucudan silindi. Mağazanın kendi sayfasından da iptal et.", "good")
+    flash("Plesk bilgileri bu sunucudan silindi." if name == "plesk" else "Anahtar bu sunucudan silindi. Mağazanın kendi sayfasından da iptal et.", "good")
     return redirect(url_for("settings", _anchor=name))
 
 

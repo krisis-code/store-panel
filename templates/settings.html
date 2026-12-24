@@ -92,4 +92,22 @@
   </form>
   {% if instagram %}{{ remove('instagram') }}{% endif %}
 </section>
+
+<section class="shop" id="plesk">
+  <h2>Plesk</h2>
+  {{ state('plesk', plesk, (plesk_login.user or '') ~ ', ' ~ (plesk_login.url or '')) }}
+  <p>Barındırma hesabını yönetmek için. Plesk'e girerken kullandığın bilgiler.</p>
+  <form method="post" action="{{ url_for('save', name='plesk') }}" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Panel adresi <input name="url" value="{{ plesk_login.url or '' }}" placeholder="https://plesk.ornek.com:8443" inputmode="url" autocapitalize="none" spellcheck="false" required></label>
+    <label>Kullanıcı adı <input name="user" value="{{ plesk_login.user or '' }}" autocapitalize="none" autocomplete="off" spellcheck="false" required></label>
+    <label>Şifre <input name="password" type="password" autocomplete="new-password" required></label>
+    <button>{{ 'Yeni bilgilerle değiştir' if plesk else 'Kaydet ve bağlan' }}</button>
+  </form>
+  {% if plesk %}
+  <details class="remove"><summary>Plesk bilgilerini sil</summary>
+    <form method="post" action="{{ url_for('remove', name='plesk') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><p>Panel Plesk hesabına bağlanamaz olur.</p><button class="danger">Evet, sil</button></form>
+  </details>
+  {% endif %}
+</section>
 {% endblock %}

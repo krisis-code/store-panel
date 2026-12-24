@@ -129,6 +129,27 @@ class Panel(unittest.TestCase):
         self.post("/ayarlar/github/sil", {}, "/ayarlar")
         self.assertFalse((store.KEYS / "github.token").exists())
 
+    def test_plesk_login_is_stored_and_the_password_never_shown(self):
+        self.ready()
+        login = {"url": "https://plesk.example.com:8445/smb/", "user": "someone", "password": "plesk-secret"}
+        refused = store.StoreError("GET /api/v2/domains: HTTP 401: no")
+        with mock.patch("store.send", side_effect=refused):
+            self.post("/ayarlar/plesk", login, "/ayarlar")
+        self.assertFalse((store.KEYS / "plesk.json").exists())
+        self.assertIn("kabul etmedi", self.get("/ayarlar").text)
+        blocked = store.StoreError("GET /api/v2/domains: HTTP 403: disabled by admin access policy for 1.2.3.4")
+        with mock.patch("store.send", side_effect=blocked):
+            self.post("/ayarlar/plesk", login, "/ayarlar")
+        self.assertIn("Kaydedildi ama bağlanılamadı. Plesk bu sunucunun adresine", self.get("/ayarlar").text)
+        with mock.patch("store.send", return_value=[]):
+            self.post("/ayarlar/plesk", login, "/ayarlar")
+        page = self.get("/ayarlar").text
+        self.assertIn("Bağlantı çalışıyor", page)
+        self.assertIn("https://plesk.example.com:8445", page)
+        self.assertNotIn("plesk-secret", page)
+        self.post("/ayarlar/plesk/sil", {}, "/ayarlar")
+        self.assertFalse((store.KEYS / "plesk.json").exists())
+
     def test_store_texts_are_escaped_and_states_shown(self):
         self.ready()
         bad = [{"id": "1", "rating": 4, "title": "<script>x</script>", "body": "ok", "createdDate": "2026-12-01"}]
